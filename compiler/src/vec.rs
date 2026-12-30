@@ -21,6 +21,10 @@ fn try_loop(f: &mut Func, h: B) -> Option<()> {
     let Op::Bin(BO::Add, x, one) = f.ops[nx as usize] else { return None };
     if x != iv || !matches!(f.ops[one as usize], Op::CI(1)) || ta[..] != [nx] || inside.contains(&bound) { return None; }
     if ea.iter().any(|a| inside.contains(a) && *a != nx) { return None; }
+    // The new exit can skip the old loop entirely, so no other block may read a value the old
+    // loop defines. The counter is the exception: the new exit hands it over.
+    let escapes = |u: &V| inside.contains(u) && *u != nx;
+    if f.blocks.iter().enumerate().any(|(b, o)| b != h && (o.term.uses().iter().any(escapes) || o.ins.iter().any(|&v| f.ops[v as usize].uses().iter().any(escapes)))) { return None; }
     // iv, or iv + constant
     let affine = |f: &Func, v: V| -> Option<i64> { if v == iv { return Some(0); } match f.ops[v as usize] { Op::Bin(BO::Add, a, k) if a == iv => if let Op::CI(c) = f.ops[k as usize] { Some(c) } else { None }, _ => None } };
 
@@ -81,15 +85,18 @@ fn try_loop(f: &mut Func, h: B) -> Option<()> {
     // Build: guard -> preheader -> vector loop -> exit test -> scalar remainder (the old loop).
     let d = bl.depth;
     let base = f.blocks.len();
-    let (guard, pre, vh, ve) = (base, base + 1, base + 2, base + 3);
+    let (guard, pre, vh, ve, out_edge) = (base, base + 1, base + 2, base + 3, base + 4);
     let ty = f.ty[iv as usize];
     for b in 0..base { if b != h { match &mut f.blocks[b].term { Term::Jmp(t, _) => if *t == h { *t = guard }, Term::Br(_, t, _, e, _) => { if *t == h { *t = guard } if *e == h { *e = guard } } _ => {} } } }
     let mk = |f: &mut Func, o: Op, t: P, l: i64| -> V { let v = f.val(o, t); f.lanes[v as usize] = l as u8; v };
     let g0 = mk(f, Op::Param, ty, 1);
     let k = mk(f, Op::CI(vf), ty, 1);
     let rem = mk(f, Op::Bin(BO::Sub, bound, g0), ty, 1);
-    let gc = mk(f, Op::Cmp(CC::Ae, rem, k), P::Bool, 1);
-    f.blocks.push(Block { params: vec![g0], ins: vec![k, rem, gc], term: Term::Br(gc, pre, vec![], h, vec![g0]), depth: d - 1 });
+    // Nothing guarantees `g0 < bound` here: a loop that tests at the bottom runs once anyway.
+    let below = mk(f, Op::Cmp(CC::Lt, g0, bound), P::Bool, 1);
+    let long = mk(f, Op::Cmp(CC::Ae, rem, k), P::Bool, 1); // unsigned, exact when `below`
+    let gc = mk(f, Op::Bin(BO::And, below, long), P::Bool, 1);
+    f.blocks.push(Block { params: vec![g0], ins: vec![k, rem, below, long, gc], term: Term::Br(gc, pre, vec![], h, vec![g0]), depth: d - 1 });
     let lim = mk(f, Op::Bin(BO::Sub, bound, k), ty, 1); // bound - vf >= g0, so it cannot wrap
     let mut pins = vec![lim];
     let i = mk(f, Op::Param, ty, 1);
@@ -128,7 +135,17 @@ fn try_loop(f: &mut Func, h: B) -> Option<()> {
     let ec = mk(f, Op::Cmp(CC::Lt, e, bound), P::Bool, 1);
     f.blocks.push(Block { params: vec![], ins: pins, term: Term::Jmp(vh, vec![g0]), depth: d - 1 });
     f.blocks.push(Block { params: vec![i], ins: out, term: Term::Br(vc, vh, vec![ni], ve, vec![ni]), depth: d });
-    let ea = ea.iter().map(|a| if *a == nx { e } else { *a }).collect();
-    f.blocks.push(Block { params: vec![e], ins: vec![ec], term: Term::Br(ec, h, vec![e], *exit, ea), depth: d - 1 });
+    f.blocks.push(Block { params: vec![e], ins: vec![ec], term: Term::Br(ec, h, vec![e], out_edge, vec![e]), depth: d - 1 });
+    // Both ways out meet here, with the counter's final value as a parameter.
+    let last = mk(f, Op::Param, ty, 1);
+    let to_last = |x: V| if x == nx { last } else { x };
+    for b in 0..base { if b != h {
+        for v in f.blocks[b].ins.clone() { f.ops[v as usize].map(&mut |x| to_last(x)); }
+        f.blocks[b].term.map(&mut |x| to_last(x));
+    } }
+    let ea = ea.iter().map(|a| to_last(*a)).collect();
+    f.blocks.push(Block { params: vec![last], ins: vec![], term: Term::Jmp(*exit, ea), depth: d - 1 });
+    let Term::Br(_, _, _, e_old, ea_old) = &mut f.blocks[h].term else { unreachable!() };
+    (*e_old, *ea_old) = (out_edge, vec![nx]);
     Some(())
 }
