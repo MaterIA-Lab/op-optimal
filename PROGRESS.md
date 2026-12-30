@@ -32,10 +32,11 @@ First, a clearer internal picture of loops inside the compiler ([why](notes/desi
 Generated from the run logs by `scripts/build_progress.py`. Newest first.
 
 <!-- RUNS:START -->
-2 runs: 1 promising, 1 diagnostic.
+3 runs: 1 promising, 2 diagnostic.
 
 | Date | Run | Verdict | Result | What we learned |
 |---|---|---|---|---|
+| 2026-12-31 00:30 | [Three memory-safety bugs in the optimiser, and a fuzzer that can find them](runs/2026-12-31-vectoriser-soundness/) | 🔎 diagnostic | 3 bugs fixed; 36,000 fuzzed programs with no mismatch afterwards | The compiler accepted programs that wrote or read outside their arrays, or printed wrong values, because of three optimiser bugs. All are fixed with tests, at no measurable speed cost. The earlier claim that the random-program tests matched was true but those tests could not reach these cases. |
 | 2026-12-30 21:48 | [AVX2 loops and rotations](runs/2026-12-30-simd-and-rotations/) | 🟡 promising | 0.88× overall, 0.60× to 1.02× per kernel | A small vectoriser and rotate recognition raise Optimal from 0.51× to 0.88× the speed of the fastest C or Rust on six kernels. It is level with safe Rust overall and still behind gcc. |
 | 2026-12-30 21:45 | [First working compiler, before vectorisation](runs/2026-12-30-scalar-baseline/) | 🔎 diagnostic | 0.51× | The first Optimal compiler builds six kernels with no run-time checks, but its code runs at 0.51× the speed of the fastest C or Rust, because it uses no SIMD and no rotate instruction. |
 <!-- RUNS:END -->

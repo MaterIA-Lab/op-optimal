@@ -51,15 +51,17 @@ Same algorithm, same input, same checksum. Kernel time only, one pinned core, in
 ## Run ledger
 
 <!-- RUNS:START -->
-2 runs: 1 promising, 1 diagnostic.
+3 runs: 1 promising, 2 diagnostic.
 
 | Run | Date | Verdict | Idea | Result | Baseline | Closes | Opens | Model |
 |---|---|---|---|---|---|---|---|---|
 | [2026-12-30-scalar-baseline](../runs/2026-12-30-scalar-baseline/) | 2026-12-30 21:45 | diagnostic | — | 0.51× | fastest of gcc, clang and Rust per kernel | — | vectorise loops; recognise rotations; narrow lanes | not captured |
 | [2026-12-30-simd-and-rotations](../runs/2026-12-30-simd-and-rotations/) | 2026-12-30 21:48 | promising | — | 0.88× overall, 0.60× to 1.02× per kernel | fastest of gcc, clang and Rust per kernel | vectorise loops; recognise rotations | narrow lanes; SHA-256 instruction selection; sparse inner loop | not captured |
+| [2026-12-31-vectoriser-soundness](../runs/2026-12-31-vectoriser-soundness/) | 2026-12-31 00:30 | diagnostic | — | 3 bugs fixed; 36,000 fuzzed programs with no mismatch afterwards | the compiler at adae184 | loop guard assumption; live-out values in vector loops; load hoisting over endless loops | structured loop level above SSA; then narrow lanes | claude-sonnet-5-6 (configured id; the serving model may differ) |
 
 Summaries, oldest first:
 
 - **2026-12-30-scalar-baseline** (diagnostic): The first Optimal compiler builds six kernels with no run-time checks, but its code runs at 0.51× the speed of the fastest C or Rust, because it uses no SIMD and no rotate instruction.
 - **2026-12-30-simd-and-rotations** (promising): A small vectoriser and rotate recognition raise Optimal from 0.51× to 0.88× the speed of the fastest C or Rust on six kernels. It is level with safe Rust overall and still behind gcc.
+- **2026-12-31-vectoriser-soundness** (diagnostic): The compiler accepted programs that wrote or read outside their arrays, or printed wrong values, because of three optimiser bugs. All are fixed with tests, at no measurable speed cost. The earlier claim that the random-program tests matched was true but those tests could not reach these cases.
 <!-- RUNS:END -->
