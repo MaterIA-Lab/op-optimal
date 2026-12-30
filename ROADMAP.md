@@ -16,6 +16,10 @@ Order matters more than dates. Each milestone has an exit test, and the next one
 
 ## Next steps
 
+0. **Foundations before features.** Review what stage 0 chose quickly, and decide with evidence whether to keep or replace it:
+   - The IR has a single level. Fusion, data layout and certificates probably need one above SSA. Design it before the vectoriser grows.
+   - The fuzzer lacks float arrays, function calls with contracts and nested regions.
+   - The benchmark reports medians and ranges. Add confidence intervals and peak memory.
 1. **Narrow lanes.** The blur uses 32-bit lanes where the value range proves 16 bits are enough. The range information is already there. Expected to close most of the gap to gcc (0.60×).
 2. **SHA-256:** 0.88× against gcc. Study the round's instruction selection and scheduling (`andn`, `lea`, register moves).
 3. **Sparse product:** 0.91× against clang. Look at the short inner loop.
@@ -26,6 +30,7 @@ Order matters more than dates. Each milestone has an exit test, and the next one
 
 ## Principles
 
+- **The best design, not the quickest result.** A milestone takes as long as it needs. "Finished" is defined in [AGENTS.md](AGENTS.md).
 - Correct first. A fuzzer mismatch stops all other work.
 - Same algorithm and same required behaviour are reported separately. Speed and memory are reported separately.
 - Linking somebody else's library does not count as an Optimal result.
