@@ -5,7 +5,7 @@ The generator builds a random program and, separately, computes what it must pri
 Python integers and the rules in SPEC.md. The compiled program must print the same, or trap
 exactly when the specification says so. Usage: fuzz.py [count] [first-seed]
 """
-import os, random, subprocess, sys, tempfile
+import math, os, random, struct, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OPT = os.path.join(ROOT, "../compiler/target/release/optimal")
 T = {f"{s}{b}": ((-(1 << b - 1), (1 << b - 1) - 1) if s == "i" else (0, (1 << b) - 1)) for s in "iu" for b in (8, 16, 32, 64)}
@@ -19,10 +19,23 @@ def wrap(v, t):
 def fit(v, t):
     if not T[t][0] <= v <= T[t][1]: raise Trap()
     return v
+def rnd(x, t):
+    """Round a double to type t. For + - * / of two f32 values this is exactly f32 arithmetic."""
+    if t == "f64": return x
+    try: return struct.unpack("f", struct.pack("f", x))[0]
+    except OverflowError: return math.copysign(math.inf, x)
+def fop(o, x, y, t):
+    if o == "/" and y == 0: r = math.nan if x == 0 or x != x else math.copysign(math.inf, x) * math.copysign(1.0, y)
+    elif o == "min": return x if x < y else y      # NaN or two zeros: the second operand
+    elif o == "max": return x if x > y else y
+    else: r = {"+": lambda: x + y, "-": lambda: x - y, "*": lambda: x * y, "/": lambda: x / y}[o]()
+    return rnd(r, t)
+def fbits(x): return "nan" if x != x else str(struct.unpack("Q", struct.pack("d", x))[0])
 
 class Gen:
     def __init__(s, seed):
         s.r = random.Random(seed); s.n = 0; s.vars = {}; s.mut = set(); s.arr = {}; s.loop = 0
+        s.base = []; s.floats = {}; s.fns = []; s.nest = 0
     def name(s): s.n += 1; return f"v{s.n}"
     def lit(s, t):
         lo, hi = T[t]; r = s.r
@@ -112,7 +125,13 @@ class Gen:
             n = r.choice(list(s.arr)); t, L = s.arr[n]; i, fi = s.idx(L); a, f = s.expr(t, 2)
             def g(e): j = fi(e); e[n][j] = f(e)
             return f"{p}{n}[{i}] = {a};", g
-        if s.arr and k < .82: return s.vloop(ind)
+        if s.arr and k < .82:
+            q = r.random()
+            if q < .3: return s.vloop(ind)
+            if q < .65: return s.counted(ind)
+            if q < .78: return s.floop(ind)
+            if q < .9 and s.nest < 2 and d > 0: return s.region(d, ind)
+            return s.call(ind)
         if d > 0 and k < .88:
             c, fc = s.cond(2); a, fa = s.block(r.randint(1, 3), d - 1, ind + 1); b, fb = s.block(r.randint(0, 3), d - 1, ind + 1)
             return f"{p}if {c} {{\n{a}\n{p}}} else {{\n{b}\n{p}}}", lambda e: fa(e) if fc(e) else fb(e)
@@ -161,15 +180,129 @@ class Gen:
         def g(e):
             for i in range(lo, hi): e[v] = i; e[n][i] = f(e)
         return f"{p}for {v} in {lo}..{hi} {{ {n}[{v}] = {a}; }}", g
+    def knob(s):
+        """A number the program only knows at run time, in 0..64."""
+        j = s.r.randrange(64); return f"knob[{j}]", lambda e, j=j: e["knob"][j]
+    def bounds(s):
+        """First index in 1..9 and limit in 0..62, so the limit may be at or below the start."""
+        r = s.r; out = []
+        for lo, mod, lit in ((1, 8, r.randint(1, 8)), (0, 62, r.choice([0, 1, 5, 16, 33, 40, 48, 61, r.randint(0, 61)]))):
+            if r.random() < .5: out.append((str(lit), lambda e, c=lit: c))
+            else: a, f = s.knob(); out.append((f"{lo} + {a} % {mod}", lambda e, f=f, lo=lo, mod=mod: lo + f(e) % mod))
+        return out
+    def body(s, v, ind, arrays):
+        """Loop body at position v: element stores, and maybe a value that outlives the loop."""
+        r = s.r; p = "    " * ind; src, fs, live = [], [], None
+        for _ in range(r.choice([1, 1, 1, 2, 3])):
+            n = r.choice(arrays); t = s.arr[n][0]; a, f = s.lane(t, v, r.randint(0, 3))
+            src.append(f"{p}{n}[{v}] = {a};")
+            fs.append(lambda e, n=n, f=f: e[n].__setitem__(e[v], f(e)))
+        if r.random() < .4:
+            n = r.choice(arrays); t = s.arr[n][0]; x = s.name(); live = (x, t)
+            c = r.choice([0, 0, 1]); src.insert(r.randrange(len(src) + 1), f"{p}{x} = {n}[{v} + {c}];")
+            at = next(i for i, l in enumerate(src) if l.startswith(f"{p}{x} ="))
+            fs.insert(at, lambda e, x=x, n=n, c=c: e.__setitem__(x, e[n][e[v] + c]))
+        def run(e):
+            for f in fs: f(e)
+        return "\n".join(src), run, live
+    def cloop(s, ind, lo, hi, arrays):
+        """A counted loop as `for`, top-tested `while` or bottom-tested `while true`."""
+        r = s.r; p = "    " * ind; v = s.name(); shape = r.choice(["for", "while", "bottom"])
+        body, run, live = s.body(v, ind + 1, arrays)
+        head, tail, out = "", "", []
+        if live: head += f"{p}var {live[0]}: {live[1]} = {live[1]}(1);\n"; out.append(live)
+        if shape != "for" and r.random() < .5: out.append((v, "i64"))
+        for x, t in out:
+            q = "print_u64(u64" if t[0] == "u" else "print_i64(i64"; tail += f"\n{p}{q}({x})); newline();"
+        if shape == "for": text = f"{p}for {v} in {lo[0]}..{hi[0]} {{\n{body}\n{p}}}"
+        elif shape == "while": text = f"{p}var {v}: i64 = {lo[0]};\n{p}while {v} < {hi[0]} invariant {v} >= 1 && {v} <= 62 {{\n{body}\n{p}    {v} = {v} + 1;\n{p}}}"
+        else: text = f"{p}var {v}: i64 = {lo[0]};\n{p}while true invariant {v} >= 1 && {v} <= 61 {{\n{body}\n{p}    {v} = {v} + 1;\n{p}    if !({v} < {hi[0]}) {{ break; }}\n{p}}}"
+        def g(e):
+            i, end = lo[1](e), hi[1](e)
+            if live: e[live[0]] = 1
+            if shape == "bottom" or i < end:
+                while True:
+                    e[v] = i; run(e); i += 1
+                    if not i < end: break
+            e[v] = i
+            for x, _ in out: e["out"].append(str(e[x]))
+        return head + text + tail, g
+    def counted(s, ind):
+        lo, hi = s.bounds()
+        return s.cloop(ind, lo, hi, list(s.arr))
+    def fexpr(s, t, v, d):
+        r = s.r; same = [n for n, u in s.floats.items() if u == t]
+        if d == 0 or r.random() < .2:
+            if r.random() < .75:
+                n = r.choice(same); c = r.choice([0, 0, 0, 1, -1])
+                return f"{n}[{v} {'+' if c >= 0 else '-'} {abs(c)}]", lambda e, n=n, c=c: e[n][e[v] + c]
+            c = r.choice([0.0, -0.0, 0.5, 3.0, 0.1, 1000000.0, 16777217.0]); x = rnd(c, t)
+            return (f"(-{abs(c)!r})" if math.copysign(1, c) < 0 else repr(c)) if t == "f64" else f"f32({'-' if math.copysign(1, c) < 0 else ''}{abs(c)!r})", lambda e, x=x: x
+        a, fa = s.fexpr(t, v, d - 1)
+        if r.random() < .08: return f"sqrt({a})", lambda e: rnd(math.sqrt(fa(e)) if fa(e) >= 0 else math.nan, t)
+        b, fb = s.fexpr(t, v, d - 1); o = r.choice(["+", "-", "*", "/", "min", "max"])
+        text = f"{o}({a}, {b})" if o in ("min", "max") else f"({a} {o} {b})"
+        return text, lambda e: fop(o, fa(e), fb(e), t)
+    def floop(s, ind):
+        r = s.r; p = "    " * ind; v = s.name(); n = r.choice(list(s.floats)); t = s.floats[n]
+        lo, hi = s.bounds(); a, f = s.fexpr(t, v, r.randint(1, 3))
+        def g(e):
+            for i in range(lo[1](e), hi[1](e)): e[v] = i; e[n][i] = f(e)
+        return f"{p}for {v} in {lo[0]}..{hi[0]} {{ {n}[{v}] = {a}; }}", g
+    def region(s, d, ind):
+        """A nested region with its own array, which must start zeroed even in reused memory."""
+        r = s.r; p = "    " * ind; n = s.name(); t = r.choice(["i32", "u8", "u32", "i64"]); w = s.name()
+        s.arr[n] = (t, 64); s.nest += 1
+        body, run = s.block(r.randint(1, 4), d - 1, ind + 1)
+        s.nest -= 1; del s.arr[n]
+        q = "print_u64(u64" if t[0] == "u" else "print_i64(i64"; j = r.randrange(64)
+        text = (f"{p}region {{\n{p}    let {n} = alloc [{t}; 64];\n{p}    {q}({n}[{j}])); newline();\n{body}\n"
+                f"{p}    for {w} in 0..64 {{ {n}[{w}] = {t}(7); }}\n{p}}}")
+        def g(e):
+            e[n] = [0] * 64; e["out"].append("0"); run(e); e[n] = [7] * 64
+        return text, g
+    def call(s, ind):
+        """Loops inside a function, over arrays it receives, with bounds it cannot know."""
+        r = s.r; p = "    " * ind
+        if s.fns and r.random() < .5: name, contract = r.choice(s.fns)
+        else:
+            name = s.name(); contract = r.random() < .3
+            saved = s.vars, s.mut, s.arr; s.vars, s.mut = {}, set(); s.arr = {n: saved[2][n] for n in s.base}
+            lo, hi = ("lo", lambda e: e["lo"]), ("hi", lambda e: e["hi"])
+            loops = [s.cloop(1, lo, hi, s.base) for _ in range(r.randint(1, 3))]
+            s.vars, s.mut, s.arr = saved
+            params = ", ".join(f"{n}: &mut [{s.arr[n][0]}; 64]" for n in s.base)
+            req = " requires lo <= hi" if contract else ""
+            s.fns.append((name, contract))
+            s.defs.append((name, f"fn {name}(lo: i64{{1..9}}, hi: i64{{0..62}}, {params}) effects io, alloc{req} {{\n" + "\n".join(t for t, _ in loops) + "\n}\n", [f for _, f in loops]))
+        lo, hi = s.bounds(); fs = next(d[2] for d in s.defs if d[0] == name)
+        def g(e):
+            a, b = lo[1](e), hi[1](e)
+            if contract and a > b: raise Trap()
+            inner = {"lo": a, "hi": b, "out": e["out"], "knob": e["knob"], **{n: e[n] for n in s.base}}
+            for f in fs: f(inner)
+        args = ", ".join(f"&mut {n}" for n in s.base)
+        return f"{p}{name}({lo[0]}, {hi[0]}, {args});", g
     def program(s):
         head = ""
         for _ in range(4): n = s.name(); t = s.r.choice(list(T) + ["i32", "u8", "u32", "i32", "u8"]); s.arr[n] = (t, 64); head += f"        let {n} = alloc [{t}; 64];\n"
         for n, (t, _) in list(s.arr.items()): head += f"        for z in 0..64 {{ {n}[z] = {t}%(z *% {len(s.arr) * 7 + 1} *% 2654435761 >> 7); }}\n"
+        s.base = list(s.arr); s.defs = []
+        head += "        let knob = alloc [i64{0..64}; 64];\n        for z in 0..64 { knob[z] = (z * 37 + 11) % 64; }\n"
+        for t in ("f64", "f64", "f32", "f32"):
+            n = s.name(); s.floats[n] = t
+            head += f"        let {n} = alloc [{t}; 64];\n        for z in 0..64 {{ {n}[z] = {t}(z * {len(s.floats) * 5} - 90) * {t}(0.125); }}\n"
         body, run = s.block(s.r.randint(6, 16), 3, 2); tail = ""
         for n, (t, _) in s.arr.items(): q = "print_u64(u64" if t[0] == "u" else "print_i64(i64"; tail += f"        for z in 0..64 {{ {q}({n}[z])); newline(); }}\n"
-        src = f"fn main() -> i32 effects io, alloc, trap {{\n    region {{\n{head}{body}\n{tail}    }}\n    return 0;\n}}\n"
-        env = {"out": [], **{n: [wrap(wrap(z * 29 * 2654435761, 'i64') >> 7, t) for z in range(64)] for n, (t, _) in s.arr.items()}}
-        try: run(env); [env["out"].extend(map(str, env[n])) for n in s.arr]; rc = 0
+        for n, t in s.floats.items():
+            x = f"{n}[z]" if t == "f64" else f"f64({n}[z])"
+            tail += f"        for z in 0..64 {{ if {x} != {x} {{ print(_, \"nan\"); }} else {{ print_u64(bits({x})); }} newline(); }}\n"
+        src = "".join(d[1] for d in s.defs) + f"fn main() -> i32 effects io, alloc, trap {{\n    region {{\n{head}{body}\n{tail}    }}\n    return 0;\n}}\n"
+        env = {"out": [], "knob": [(z * 37 + 11) % 64 for z in range(64)],
+               **{n: [rnd(rnd(float(z * (i + 1) * 5 - 90), t) * 0.125, t) for z in range(64)] for i, (n, t) in enumerate(s.floats.items())},
+               **{n: [wrap(wrap(z * 29 * 2654435761, 'i64') >> 7, t) for z in range(64)] for n, (t, _) in s.arr.items()}}
+        try:
+            run(env); [env["out"].extend(map(str, env[n])) for n in s.arr]; [env["out"].extend(map(fbits, env[n])) for n in s.floats]; rc = 0
         except Trap: rc = 101
         return src, "".join(x + "\n" for x in env["out"]), rc
 
