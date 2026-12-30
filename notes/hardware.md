@@ -6,6 +6,14 @@ author: agent:claude
 
 Every run records the `host` where it was measured, using one of the ids below as the heading. Times are only comparable within one host. Several agents may work in parallel, each on its own machine (see [coordination](../coordination/README.md)). Add a section here the first time you measure on a new machine.
 
+## cloud-xeon-2.3-2c
+
+- CPU: Intel Xeon at 2.30 GHz, 2 virtual cores (one thread each), AVX2, BMI2, AVX-512 (not used). Shared cloud machine; frequency not controlled.
+- Memory: 7 GiB. L1d 48 KiB and L2 2 MiB per core.
+- Operating system: Ubuntu 24.04 container, Linux 6.18.44
+- Compilers and flags: as `cloud-xeon-2.1`; rustc 1.100.1, gcc 13.3.0, clang 18.1.3
+- Affinity: the last allowed core (`bench.py` default)
+
 ## cloud-xeon-2.1
 
 - CPU: Intel Xeon at 2.10 GHz, 4 virtual cores, AVX2, BMI2, AVX-512 (not used). Shared cloud machine: neighbours are unknown and the frequency is not controlled.

@@ -6,24 +6,26 @@ _Last updated: 2026-12-30._
 
 ## Where we are
 
+A review on 31 December found **three memory-safety bugs** in the optimiser: programs the compiler had accepted could write or read outside their arrays. All three are fixed ([details](runs/2026-12-31-vectoriser-soundness/)). The safety claim rests on tests and review, not on a proof of the compiler.
+
 There is a working compiler. It turns Optimal programs into small Linux programs (the image blur is 2.5 KB) without any other tool underneath. On six small tests it reaches **0.88×** the speed of the fastest of gcc, clang and Rust. So it is not faster than them yet. It is level with Rust written in its safe subset.
 
 ## What works so far
 
 - **Safety without checks, on these tests.** In all six kernels the compiler proved every array access and every arithmetic operation, so no safety check is left. SHA-256 also gives the official NIST answer for "abc".
 - **Using that knowledge.** Loops are vectorised without first testing whether arrays overlap, because the language already rules it out. The matrix product is level with gcc (1.02×, within noise).
-- **Finding our own bugs.** A program generator compares the compiler with a separate, simple interpreter. It found several real bugs on the first day, all fixed. The last 8,000 programs matched.
+- **Finding our own bugs.** A program generator compares the compiler with a separate, simple interpreter. It found several real bugs on the first day. It could not reach three others, because it only wrote very simple loops; it now writes many more shapes, and the last 36,000 programs matched. It still never writes a loop that does not end.
 
 ## What does not work
 
-- **Image blur is slower (0.60×).** gcc handles twice as many pixels per instruction. Optimal has the information to do the same but does not use it yet.
+- **Image blur is slower (0.60× to 0.61× on two machines).** gcc handles twice as many pixels per instruction. Optimal has the information to do the same but does not use it yet.
 - **SHA-256 (0.88×) and the sparse product (0.91×)** are behind the best reference.
 - **"Proved" has limits.** Proofs are re-checked by a small independent program, but the rest of the compiler still has to be trusted.
 - **Missing:** structs, threads, the browser, network, sums in vector form, any system other than Linux on x86-64.
 
 ## What comes next
 
-Close the speed gap, then build the first demo: an image pipeline from one source for both native and browser. See [ROADMAP.md](ROADMAP.md).
+First, a clearer internal picture of loops inside the compiler ([why](notes/design/loop-level-ir.md)). Then close the speed gap, then build the first demo: an image pipeline from one source for both native and browser. See [ROADMAP.md](ROADMAP.md).
 
 ## All experiments
 

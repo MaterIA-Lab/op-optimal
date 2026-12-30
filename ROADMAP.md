@@ -17,9 +17,10 @@ Order matters more than dates. Each milestone has an exit test, and the next one
 ## Next steps
 
 0. **Foundations before features.** Review what stage 0 chose quickly, and decide with evidence whether to keep or replace it:
-   - The IR has a single level. Fusion, data layout and certificates probably need one above SSA. Design it before the vectoriser grows.
-   - The fuzzer lacks float arrays, function calls with contracts and nested regions.
-   - The benchmark reports medians and ranges. Add confidence intervals and peak memory.
+   - **Decided** (2026-12-31): a structured loop level above SSA ([design](notes/design/loop-level-ir.md)). Next: define it and lower it to today's graph.
+   - Done: the fuzzer generates float arrays, calls with contracts, nested regions and `while` loops. Missing: endless loops, refined element types.
+   - Done: the benchmark reports confidence intervals and peak memory.
+   - Audit `sema.rs` and the register allocator for unstated assumptions, as done for the loop passes.
 1. **Narrow lanes.** The blur uses 32-bit lanes where the value range proves 16 bits are enough. The range information is already there. Expected to close most of the gap to gcc (0.60×).
 2. **SHA-256:** 0.88× against gcc. Study the round's instruction selection and scheduling (`andn`, `lea`, register moves).
 3. **Sparse product:** 0.91× against clang. Look at the short inner loop.
