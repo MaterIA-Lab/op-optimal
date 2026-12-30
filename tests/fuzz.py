@@ -7,7 +7,7 @@ exactly when the specification says so. Usage: fuzz.py [count] [first-seed]
 """
 import math, os, random, struct, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
-OPT = os.path.join(ROOT, "../compiler/target/release/optimal")
+OPT = os.environ.get("OPTIMAL") or os.path.join(ROOT, "../compiler/target/release/optimal")
 T = {f"{s}{b}": ((-(1 << b - 1), (1 << b - 1) - 1) if s == "i" else (0, (1 << b) - 1)) for s in "iu" for b in (8, 16, 32, 64)}
 
 class Trap(Exception): pass
@@ -164,6 +164,9 @@ class Gen:
             u = r.choice([x for x in ("u8", "i32", "u32") if x != t] or ["i64"]); a, f = s.lane(u, v, d - 1); return f"{t}%({a})", lambda e: wrap(f(e), t)
         a, fa = s.lane(t, v, d - 1)
         if k < .35: c = r.randrange(int(t[1:])); L = r.random() < .5; return f"({a} {'<<' if L else '>>'} {t}({c}))", lambda e: wrap(fa(e) << c, t) if L else fa(e) >> c
+        if k < .45:
+            m = s.mixed(t, v, d, a, fa)
+            if m: return m
         b, fb = s.lane(t, v, d - 1)
         if k < .5: m = r.choice(["min", "max"]); return f"{m}({a}, {b})", lambda e: (min if m == "min" else max)(fa(e), fb(e))
         if k < .6:
@@ -175,6 +178,18 @@ class Gen:
         def f(e):
             x, y = fa(e), fb(e); return wrap({"+%": x + y, "-%": x - y, "*%": x * y, "&": x & y, "|": x | y, "^": x ^ y}[o], t)
         return f"({a} {o} {b})", f
+    def mixed(s, t, v, d, a, fa):
+        """Two element types compared after widening, against another array or a wide number."""
+        import operator as O
+        r = s.r; of = lambda ts: [n for n, (u, _) in s.arr.items() if u in ts]
+        left = of(("i32", "u8", "i8")) or of(("i64", "u32", "i16", "u16"))
+        if not left: return None
+        q = r.choice(left); x, fx = s.lane(t, v, d - 1)
+        o, g = r.choice([("<", O.lt), ("<=", O.le), (">", O.gt), (">=", O.ge), ("==", O.eq), ("!=", O.ne)])
+        right = of(("u32",) if r.random() < .7 else ("i32", "u8", "i8", "u16", "i64"))
+        if right and r.random() < .6: n = r.choice(right); z, fz = f"i64({n}[{v}])", lambda e: e[n][e[v]]
+        else: c = r.choice([5, -5, 1 << 31, (1 << 31) - 1, 1 << 32, 1 << 40, -(1 << 31), -(1 << 33), (1 << 32) + 5]); z, fz = f"i64({c})", lambda e: c
+        return f"select(i64({q}[{v}]) {o} {z}, {x}, {a})", lambda e: fx(e) if g(e[q][e[v]], fz(e)) else fa(e)
     def vloop(s, ind):
         r = s.r; p = "    " * ind; v = s.name(); n = r.choice(list(s.arr)); t, L = s.arr[n]; lo, hi = r.randint(1, 9), r.randint(5, L - 2); a, f = s.lane(t, v, r.randint(0, 3))
         def g(e):
@@ -311,12 +326,16 @@ def one(seed):
     src, out, rc = Gen(seed).program()
     with tempfile.TemporaryDirectory() as d:
         f = os.path.join(d, "f.opt"); open(f, "w").write(src)
-        try:
-            c = subprocess.run([OPT, "build", f, "-o", f[:-4]], capture_output=True, text=True, timeout=60)
-            if c.returncode: return seed, "compiler: " + c.stderr[:600], rc
-            p = subprocess.run([f[:-4]], capture_output=True, text=True, timeout=10)
-        except subprocess.TimeoutExpired: return seed, "timeout", rc
-    if (p.stdout, p.returncode) != (out, rc): return seed, f"expected rc={rc} {out[-200:]!r}\n got rc={p.returncode} {p.stdout[-200:]!r} {p.stderr!r}", rc
+        # Second build: values placed at random, to reach register and spill combinations that
+        # ordinary allocation rarely produces.
+        for extra in ([], [f"--stress-alloc={seed + 1}"]):
+            how = " ".join(["", *extra])
+            try:
+                c = subprocess.run([OPT, "build", f, "-o", f[:-4], *extra], capture_output=True, text=True, timeout=60)
+                if c.returncode: return seed, f"compiler{how}: " + c.stderr[:600], rc
+                p = subprocess.run([f[:-4]], capture_output=True, text=True, timeout=10)
+            except subprocess.TimeoutExpired: return seed, "timeout" + how, rc
+            if (p.stdout, p.returncode) != (out, rc): return seed, f"{how} expected rc={rc} {out[-200:]!r}\n got rc={p.returncode} {p.stdout[-200:]!r} {p.stderr!r}", rc
     return seed, None, rc
 if __name__ == "__main__":
     from multiprocessing import Pool

@@ -2,7 +2,7 @@
 """Runs every test in run/ (compile, execute, compare) and fail/ (must be rejected), in parallel."""
 import glob, os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
-D = os.path.dirname(os.path.abspath(__file__)); OPT = os.path.join(D, "../compiler/target/release/optimal")
+D = os.path.dirname(os.path.abspath(__file__)); OPT = os.environ.get("OPTIMAL") or os.path.join(D, "../compiler/target/release/optimal")
 def head(f): return dict(l[4:].rstrip("\n").split(": ", 1) for l in open(f) if l.startswith("//! "))
 def one(f):
     h = head(f); name = os.path.relpath(f, D)

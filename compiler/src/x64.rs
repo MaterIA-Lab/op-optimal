@@ -8,12 +8,12 @@ const RAX: u8 = 0; const RDX: u8 = 2; const RSP: u8 = 4;
 const X14: u8 = 14; const X15: u8 = 15;
 /// Caller-saved first; the last five survive calls.
 const GPR: [u8; 13] = [1, 6, 7, 8, 9, 10, 11, 3, 5, 12, 13, 14, 15];
-const CALLEE: [u8; 6] = [3, 5, 12, 13, 14, 15];
+pub const CALLEE: [u8; 6] = [3, 5, 12, 13, 14, 15];
 const XMM: [u8; 14] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 const ARG_I: [u8; 6] = [7, 6, 1, 8, 9, 10];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum L { R(u8), X(u8), S(i32), /// 32-byte spill slot of a vector
+pub enum L { R(u8), X(u8), S(i32), /// 32-byte spill slot of a vector
     VS(i32), G(i32), I(i64), C(u64, bool), None }
 
 #[derive(Clone, Copy, Debug)]
@@ -124,7 +124,7 @@ fn folded(f: &Func, order: &[B]) -> Vec<bool> {
 }
 /// Registers read by a value, looking through folded operands.
 fn leaves(f: &Func, fold: &[bool], v: V, out: &mut Vec<V>) { if fold[v as usize] { for u in f.ops[v as usize].uses() { leaves(f, fold, u, out); } } else { out.push(v); } }
-fn reads(f: &Func, fold: &[bool], us: Vec<V>) -> Vec<V> { let mut o = vec![]; for u in us { leaves(f, fold, u, &mut o); } o }
+pub fn reads(f: &Func, fold: &[bool], us: Vec<V>) -> Vec<V> { let mut o = vec![]; for u in us { leaves(f, fold, u, &mut o); } o }
 
 fn split_critical(f: &mut Func) {
     for b in 0..f.blocks.len() {
@@ -163,7 +163,13 @@ impl Bits {
 
 fn is_call(o: &Op) -> bool { matches!(o, Op::Call(..) | Op::Rt(Rt::Write | Rt::Read | Rt::Clock | Rt::Alloc, ..)) }
 
-fn alloc(f: &Func, order: &[B], fold: &[bool]) -> (Vec<L>, i32, Vec<u8>) {
+/// `stress` other than 0 picks registers at random from a random subset, spills more and joins
+/// fewer copies. The program must still behave the same; the fuzzer uses it to reach the operand
+/// placements that ordinary allocation rarely produces.
+fn alloc(f: &Func, order: &[B], fold: &[bool], stress: u64) -> (Vec<L>, i32, Vec<u8>) {
+    let mut seed = stress.wrapping_mul(0x9E3779B97F4A7C15);
+    let mut rnd = |n: u64| { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; seed % n };
+    let (keep_r, keep_x) = if stress == 0 { (!0, !0) } else if rnd(2) == 0 { (rnd(1 << 16), rnd(1 << 16)) } else { (rnd(1 << 16) & rnd(1 << 16), rnd(1 << 16) & rnd(1 << 16)) };
     // Dense numbering of the values that need a home.
     let mut num = vec![usize::MAX; f.ops.len()];
     let mut vals: Vec<V> = vec![];
@@ -223,7 +229,7 @@ fn alloc(f: &Func, order: &[B], fold: &[bool]) -> (Vec<L>, i32, Vec<u8>) {
     mv.sort_by_key(|m| std::cmp::Reverse(m.0));
     for &(_, p, v) in &mv {
         let (a, b) = (find(&mut rep, p), find(&mut rep, v));
-        if a == b || g.get(a, b) || class(a) != class(b) { continue; }
+        if a == b || g.get(a, b) || class(a) != class(b) || (stress != 0 && rnd(2) == 0) { continue; }
         rep[b] = a; cost[a] += cost[b]; across[a] |= across[b];
         for x in g.iter(b).collect::<Vec<_>>() { g.set(a, x); g.set(x, a); }
     }
@@ -249,6 +255,10 @@ fn alloc(f: &Func, order: &[B], fold: &[bool]) -> (Vec<L>, i32, Vec<u8>) {
         let used: Vec<L> = adj[i].iter().filter_map(|&x| col[x]).collect();
         let cand: Vec<L> = if class(i) { if across[i] { vec![] } else { XMM.iter().map(|&r| L::X(r)).collect() } } else { GPR.iter().filter(|r| !across[i] || CALLEE.contains(r)).map(|&r| L::R(r)).collect() };
         let free: Vec<L> = cand.into_iter().filter(|c| !used.contains(c)).collect();
+        let free: Vec<L> = if stress == 0 { free } else {
+            let mut left: Vec<L> = free.into_iter().filter(|l| match l { L::R(r) => keep_r >> r & 1 == 1, L::X(r) => keep_x >> r & 1 == 1, _ => true }).collect();
+            if left.is_empty() { left } else { let k = rnd(left.len() as u64) as usize; vec![left.swap_remove(k)] }
+        };
         let pref = hints[i].iter().filter_map(|&h| col[h]).find(|c| free.contains(c));
         col[i] = Some(pref.or(free.first().copied()).unwrap_or_else(|| if isv(f, vals[i]) { slots += 4; L::VS((slots - 4) * 8) } else { slots += 1; L::S((slots - 1) * 8) }));
     }
@@ -588,12 +598,13 @@ impl Ctx<'_> {
     }
 }
 
-fn func(f: &Func, me: usize, fl: &[usize], a: &mut Asm, traps: &mut Vec<(usize, u32)>, rt: &RtL) {
+fn func(f: &Func, me: usize, fl: &[usize], a: &mut Asm, traps: &mut Vec<(usize, u32)>, rt: &RtL, stress: u64) -> Result<(), String> {
     let mut f = f.clone();
     split_critical(&mut f);
     let order = layout(&f);
     let fold = folded(&f, &order);
-    let (loc, frame, saved) = alloc(&f, &order, &fold);
+    let (loc, frame, saved) = alloc(&f, &order, &fold, stress);
+    crate::regcheck::check(&f, &order, &crate::regcheck::Allocation { loc: &loc, fold: &fold, frame, saved: &saved }).map_err(|e| format!("register allocation of `{}` is wrong: {e}", f.name))?;
     while a.code.len() % 16 != 0 { a.b(&[0xCC]); }
     a.bind(fl[me]);
     for &r in &saved { if r > 7 { a.b(&[0x41]); } a.b(&[0x50 | r & 7]); }
@@ -627,10 +638,11 @@ fn func(f: &Func, me: usize, fl: &[usize], a: &mut Asm, traps: &mut Vec<(usize, 
             _ => c.a.b(&[0x0F, 0x0B]),
         }
     }
+    Ok(())
 }
 
 /// Compiles the module into an executable image. `msgs` holds the text for each trap id.
-pub fn module(fns: &[Func], main: usize, msgs: &[String], strs: &[Vec<u8>]) -> Vec<u8> {
+pub fn module(fns: &[Func], main: usize, msgs: &[String], strs: &[Vec<u8>], stress: u64) -> Result<Vec<u8>, String> {
     let mut a = Asm::default();
     let fl: Vec<usize> = fns.iter().map(|_| a.label()).collect();
     let rt = RtL { clock: a.label(), alloc: a.label() };
@@ -666,7 +678,7 @@ pub fn module(fns: &[Func], main: usize, msgs: &[String], strs: &[Vec<u8>]) -> V
     a.bind(fin); a.b(&[0xC3]);
     a.bind(oom); a.mov_imm(RAX, 0); a.b(&[0xC3]);
 
-    for (i, f) in fns.iter().enumerate() { if !matches!(f.blocks[0].term, Term::Dead) { func(f, i, &fl, &mut a, &mut traps, &rt); } }
+    for (i, f) in fns.iter().enumerate() { if !matches!(f.blocks[0].term, Term::Dead) { func(f, i, &fl, &mut a, &mut traps, &rt, if stress == 0 { 0 } else { stress.wrapping_mul(1009).wrapping_add(i as u64).max(1) })?; } }
 
     // Traps: write the message to stderr, exit with status 101.
     let mut all = strs.to_vec();
@@ -682,5 +694,5 @@ pub fn module(fns: &[Func], main: usize, msgs: &[String], strs: &[Vec<u8>]) -> V
     let mut off = vec![];
     for s in &all { off.push(a.code.len()); a.code.extend(s); }
     for (at, i) in &a.str_fix { let v = crate::elf::BASE + crate::elf::HDR + off[*i] as u64; a.code[*at..*at + 8].copy_from_slice(&v.to_le_bytes()); }
-    a.code
+    Ok(a.code)
 }
