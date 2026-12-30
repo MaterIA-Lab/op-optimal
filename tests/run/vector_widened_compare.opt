@@ -1,0 +1,28 @@
+//! out: 1 1 1 1 2 2
+// `i64(x)` of an i32 costs nothing, so the optimiser removes it. The vectoriser then compared in
+// 32-bit lanes even when the other side needed more bits. Every program here is accepted unchecked.
+fn below(n: i64, big: i64, a: &[i32; n], o: &mut [i32; n]) {
+    for i in 0..n { o[i] = select(i64(a[i]) < big, 1, 2); }
+}
+fn below_const(n: i64, a: &[i32; n], o: &mut [i32; n]) {
+    for i in 0..n { o[i] = select(i64(a[i]) < 4294967296, 1, 2); }
+}
+fn below_unsigned(n: i64, a: &[i32; n], u: &[u32; n], o: &mut [i32; n]) {
+    for i in 0..n { o[i] = select(i64(a[i]) < i64(u[i]), 1, 2); }
+}
+fn below_unsigned_byte(n: i64, a: &[u8; n], lim: u32, o: &mut [i32; n]) {
+    for i in 0..n { o[i] = select(i64(a[i]) < i64(lim), 1, 2); }
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 64]; let b = alloc [u8; 64]; let u = alloc [u32; 64]; let o = alloc [i32; 64];
+        for i in 0..64 { a[i] = 5; b[i] = 5; u[i] = 4000000000; }
+        below(_, 1099511627776, &a, &mut o); print_i64(i64(o[3])); print(_, " ");
+        below_const(_, &a, &mut o); print_i64(i64(o[3])); print(_, " ");
+        below_unsigned(_, &a, &u, &mut o); print_i64(i64(o[3])); print(_, " ");
+        below_unsigned_byte(_, &b, 4000000000, &mut o); print_i64(i64(o[3])); print(_, " ");
+        below(_, -1099511627776, &a, &mut o); print_i64(i64(o[3])); print(_, " ");
+        below_unsigned_byte(_, &b, 5, &mut o); print_i64(i64(o[3])); newline();
+    }
+    return 0;
+}

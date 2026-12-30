@@ -60,8 +60,14 @@ fn try_loop(f: &mut Func, h: B) -> Option<()> {
             }
             Op::Un(UO::Wrap, a) if is_v(a) => { arith = true; lane = lane.max(t.size()); Plan::Vector }
             Op::Un(UO::Sqrt, a) if is_v(a) => { lane = lane.max(t.size()); Plan::Vector }
-            // A comparison is only allowed as the condition of a selection.
-            Op::Cmp(cc, a, b) if is_v(a) || is_v(b) => { let ta = f.ty[*a as usize]; if matches!(cc, CC::B | CC::Be | CC::A | CC::Ae) || ta == P::U32 || ta.size() == 8 { return None; } arith = true; lane = lane.max(ta.size()); Plan::Vector }
+            // A comparison is only allowed as the condition of a selection. Lanes compare as signed
+            // 32-bit integers, so both sides must be exact there. Each side is judged by itself:
+            // widening conversions are gone by now, and `i64(a[i]) < n` compares an i32 with an i64.
+            Op::Cmp(cc, a, b) if is_v(a) || is_v(b) => {
+                let exact = |x: &V| match f.ops[*x as usize] { Op::CI(c) => i32::try_from(c).is_ok(), _ => { let t = f.ty[*x as usize]; t.size() <= 4 && t != P::U32 } };
+                if matches!(cc, CC::B | CC::Be | CC::A | CC::Ae) || !exact(a) || !exact(b) { return None; }
+                arith = true; lane = lane.max(4); Plan::Vector
+            }
             Op::Sel(c, _, _) if is_v(c) => { if !matches!(f.ops[*c as usize], Op::Cmp(..)) { return None; } arith = true; lane = lane.max(t.size()); Plan::Vector }
             Op::Bin(..) | Op::Cmp(..) | Op::Un(UO::Wrap, _) => Plan::Scalar,
             _ => return None,
