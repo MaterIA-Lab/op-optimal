@@ -354,10 +354,26 @@ pub fn loops(f: &Func) -> Vec<(B, HashSet<B>)> {
     m.sort_by_key(|(h, s)| (s.len(), *h));
     m
 }
+/// Whether a loop certainly ends: every way round it adds 1 to the same counter and requires
+/// the result to stay below a bound that the loop does not change.
+fn terminates(f: &Func, h: B, body: &HashSet<B>) -> bool {
+    let inside: HashSet<V> = body.iter().flat_map(|&b| f.blocks[b].params.iter().chain(&f.blocks[b].ins)).copied().collect();
+    let params = &f.blocks[h].params;
+    (0..params.len()).any(|k| body.iter().all(|&l| {
+        f.blocks[l].term.succ().iter().filter(|(s, _)| *s == h).all(|(_, args)| {
+            let Term::Br(c, t, _, e, _) = &f.blocks[l].term else { return false };
+            let Op::Cmp(CC::Lt | CC::B, nx, bound) = f.ops[*c as usize] else { return false };
+            let Op::Bin(BO::Add, x, one) = f.ops[nx as usize] else { return false };
+            *t == h && !body.contains(e) && args[k] == nx && x == params[k] && ci(f, one) == Some(1) && !inside.contains(&bound)
+        })
+    }))
+}
 /// Moves invariant computations to a preheader. Loads move only when they run on every
 /// iteration and nothing in the loop can write to the same array.
 fn licm(f: &mut Func) {
-    for (h, body) in loops(f) {
+    let mut all = loops(f);
+    for at in 0..all.len() {
+        let (h, body) = all[at].clone();
         let order = rpo(f); let p = preds(f, &order); let d = idoms(f, &order);
         if !order.contains(&h) { continue; }
         let outs: Vec<B> = p[h].iter().copied().filter(|q| !body.contains(q)).collect();
@@ -369,6 +385,8 @@ fn licm(f: &mut Func) {
             let depth = f.blocks[h].depth.saturating_sub(1);
             f.blocks.push(Block { params: ps.clone(), ins: vec![], term: Term::Jmp(h, ps), depth });
             for q in outs { match &mut f.blocks[q].term { Term::Jmp(t, _) => if *t == h { *t = n }, Term::Br(_, t, _, e, _) => { if *t == h { *t = n } if *e == h { *e = n } } _ => {} } }
+            // The new block is part of every loop around this one.
+            for (o, s) in &mut all { if *o != h && s.contains(&h) { s.insert(n); } }
             n
         };
         let exiting: Vec<B> = body.iter().copied().filter(|&b| f.blocks[b].term.succ().iter().any(|(s, _)| !body.contains(s))).collect();
@@ -382,6 +400,9 @@ fn licm(f: &mut Func) {
             // Runs in every iteration, before any way out of the loop.
             let always = latches.iter().chain(&exiting).all(|&l| dominates(&d, b, l));
             let ins = std::mem::take(&mut f.blocks[b].ins);
+            // Nothing behind an inner loop that may run for ever is known to execute, and its
+            // proof may rest on that loop having ended.
+            let endless = all.iter().any(|(i, s)| *i == b && b != h && !terminates(f, b, s));
             for v in ins {
                 let o = &f.ops[v as usize];
                 let inv = o.uses().iter().all(|u| !inside.contains(u));
@@ -396,6 +417,7 @@ fn licm(f: &mut Func) {
                 if !ok && matches!(o, Op::Check(..) | Op::OvBin(..) | Op::Call(..) | Op::Rt(..)) { barrier = true; }
                 if ok { inside.remove(&v); f.blocks[pre].ins.push(v); } else { f.blocks[b].ins.push(v); }
             }
+            barrier |= endless;
         }
     }
 }

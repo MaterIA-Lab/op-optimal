@@ -63,6 +63,36 @@
       "how_es": "Los procesadores modernos pueden aplicar una instrucción a varios valores a la vez. Otros compiladores a menudo deben comprobar antes que dos arrays no se solapan. Las reglas de Optimal ya lo garantizan, así que sus bucles se vectorizan sin esas comprobaciones. El compilador también aprendió a reconocer rotaciones de bits, que SHA-256 usa constantemente.",
       "compared_with_es": "Los mismos seis algoritmos en C (gcc y clang) y Rust seguro, con optimización completa para el mismo procesador y exigiendo los mismos resultados.",
       "faster_where_es": "Igualado con el más rápido en producto de matrices (1,02×) y al seguir punteros (0,99×), dentro del ruido de medida. Algo más lento en la criba de primos (0,95×), el producto disperso (0,91×) y SHA-256 (0,88×). Claramente más lento en el desenfoque de imagen (0,60×), donde gcc mete el doble de píxeles en cada instrucción."
+    },
+    {
+      "id": "2026-12-31-vectoriser-soundness",
+      "path": "runs/2026-12-31-vectoriser-soundness/",
+      "title": "Three memory-safety bugs in the optimiser, and a fuzzer that can find them",
+      "date": "2026-12-31 00:30",
+      "verdict": "diagnostic",
+      "summary": "The compiler accepted programs that wrote or read outside their arrays, or printed wrong values, because of three optimiser bugs. All are fixed with tests, at no measurable speed cost. The earlier claim that the random-program tests matched was true but those tests could not reach these cases.",
+      "model": "claude-sonnet-5-6 (configured id; the serving model may differ)",
+      "agent": "claude",
+      "host": "cloud-xeon-2.3-2c",
+      "result": "3 bugs fixed; 36,000 fuzzed programs with no mismatch afterwards",
+      "baseline": "the compiler at adae184",
+      "closes": [
+        "loop guard assumption",
+        "live-out values in vector loops",
+        "load hoisting over endless loops"
+      ],
+      "opens": [
+        "structured loop level above SSA",
+        "then narrow lanes"
+      ],
+      "cost": "not captured",
+      "how": "The compiler rearranges loops to make them faster. Each rearrangement relies on facts about the loop, such as whether it runs at all and whether it ever ends. Three of these facts were assumed instead of checked.",
+      "compared_with": "The same compiler before the fixes, and an independent interpreter of random programs written in Python. Speed was timed against C (gcc and clang) and safe Rust on six kernels.",
+      "faster_where": "Nothing got faster or slower. Before and after the fixes Optimal ran at 0.857× the fastest of gcc, clang and Rust (geometric mean, six kernels, 15 rounds, one shared cloud machine).",
+      "title_es": "Tres fallos de seguridad de memoria en el optimizador, y un probador que ya los encuentra",
+      "how_es": "El compilador reorganiza los bucles para que vayan más rápido. Cada cambio se apoya en hechos sobre el bucle, como si llega a ejecutarse o si termina alguna vez. Tres de esos hechos se daban por supuestos sin comprobarlos.",
+      "compared_with_es": "El mismo compilador antes de los arreglos y un intérprete independiente, escrito en Python, de programas generados al azar. La velocidad se midió frente a C (gcc y clang) y Rust seguro en seis programas pequeños.",
+      "faster_where_es": "Nada fue más rápido ni más lento. Antes y después de los arreglos, Optimal rindió 0,857× frente al más rápido de gcc, clang y Rust (media geométrica, seis programas, 15 rondas, una máquina en la nube compartida)."
     }
   ]
 }

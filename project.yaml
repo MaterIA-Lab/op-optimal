@@ -17,3 +17,7 @@ results:
     value: 0.88x
     baseline: fastest of gcc 13.3 -O3, clang 18.1 -O3, rustc 1.100 opt-level 3, all x86-64-v3
     link: runs/2026-12-30-simd-and-rotations/README.md
+  - metric: the same, after three memory-safety fixes, on a second machine (not comparable with the row above)
+    value: 0.857x
+    baseline: fastest of gcc 13.3 -O3, clang 18.1 -O3, rustc 1.100 opt-level 3, all x86-64-v3
+    link: runs/2026-12-31-vectoriser-soundness/README.md

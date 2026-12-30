@@ -48,6 +48,8 @@ Arrays exist only as region allocations and parameters. They cannot be stored or
 
 Comparisons do not chain. `+~ *~` (float arithmetic the compiler may reassociate) are reserved: using them is an error today.
 
+On floats `min(a, b)` and `max(a, b)` give `b` if either is a NaN or both are zeros; otherwise the smaller or the larger. They are therefore not commutative.
+
 Built in: `sqrt`, `min`, `max`, `select(c, a, b)`, `bits`, `from_bits`, `clock_ns`, `sys_read(fd, &mut buf, from, count)`, `sys_write(fd, &buf, from, count)`.
 
 ## Proof obligations
@@ -79,7 +81,11 @@ An array passed as `&mut` cannot be passed a second time in the same call (`E-AL
 
 ## Traps
 
-A failed check prints `trap: <what> failed at <file>:<line>:<column>` to standard error and exits with code 101. A check may run earlier than written, for example before the loop that contains it, but never before an input or output operation that precedes it.
+A failed check prints `trap: <what> failed at <file>:<line>:<column>` to standard error and exits with code 101. A check may run earlier than written, for example before the loop that contains it, but never before an input or output operation that precedes it, nor before a loop that precedes it and might not end.
+
+A loop is not required to end.
+
+Running out of arena memory also stops the program with a trap, with or without the `trap` effect.
 
 ## Errors
 

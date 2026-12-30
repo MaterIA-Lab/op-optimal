@@ -1,0 +1,58 @@
+//! out: 0 7 7 0 | 64 61 | 64064 61061 64 61
+// Loops the vectoriser once miscompiled. Those that test at the bottom have no guard, so
+// the limit may already be passed on entry. Values computed inside a loop may be read
+// after it, when the vector loop has done all the work.
+fn fill(n: i64{-100..2}, a: &mut [i32; 2]) {
+    var i: i64 = 0;
+    while true invariant 0 <= i && i < 1 {
+        a[i + 1] = 7;
+        i = i + 1;
+        if !(i < n) { break; }
+    }
+}
+fn last(n: i64{0..65}, a: &[i32; 64], b: &mut [i32; 64]) -> i64 {
+    var i: i64 = 0;
+    var x: i32 = 0;
+    while true invariant 0 <= i && i < 64 {
+        b[i] = a[i] +% 1;
+        x = a[i];
+        i = i + 1;
+        if !(i < n) { break; }
+    }
+    return i64(x) *% 1000 +% i;
+}
+// The counter is read after the loop; `n` is known here only at run time.
+fn count(n: i64{0..65}, b: &mut [i32; 64]) -> i64 {
+    var i: i64 = 0;
+    while i < n invariant 0 <= i && i <= 64 { b[i] = 1; i = i + 1; }
+    return i;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let small = alloc [i32; 2];
+        let victim = alloc [i32; 16];
+        fill(-5, &mut small);
+        var s: i64 = 0;
+        for k in 0..16 { s = s +% i64(victim[k]); }
+        print_i64(s); print(_, " "); print_i64(i64(small[1])); print(_, " ");
+        fill(1, &mut small);
+        print_i64(i64(small[1])); print(_, " "); print_i64(i64(small[0])); print(_, " | ");
+
+        let a = alloc [i32; 64];
+        let b = alloc [i32; 64];
+        for k in 0..64 { a[k] = i32(k) + 1; }
+        // Constant bounds: the guard folds away and the exit has one predecessor.
+        var x: i32 = 0;
+        for i in 0..64 { b[i] = a[i]; x = a[i]; }
+        print_i64(i64(x)); print(_, " ");
+        var y: i32 = 0;
+        for i in 0..61 { b[i] = a[i]; y = a[i]; }
+        print_i64(i64(y)); print(_, " | ");
+
+        print_i64(last(64, &a, &mut b)); print(_, " ");
+        print_i64(last(61, &a, &mut b)); print(_, " ");
+        print_i64(count(64, &mut b)); print(_, " ");
+        print_i64(count(61, &mut b)); newline();
+    }
+    return 0;
+}
