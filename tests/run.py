@@ -10,6 +10,9 @@ def one(f):
         c = subprocess.run([OPT, "build", f, "-o", d + "/x", "--json"], capture_output=True, text=True, timeout=60)
         if "error" in h: return name, None if f'"code":"{h["error"]}"' in c.stdout else f"wanted {h['error']}, got {c.stdout[:300]}{c.stderr[:300]}"
         if c.returncode: return name, c.stdout[:500] + c.stderr[:500]
+        if "hangs" in h:  # must still be running: neither finished nor killed by a fault
+            try: return name, f"finished with {subprocess.run([d + '/x'], capture_output=True, timeout=1).returncode}"
+            except subprocess.TimeoutExpired: return name, None
         p = subprocess.run([d + "/x"], capture_output=True, text=True, timeout=20)
         if p.returncode != int(h.get("exit", 0)): return name, f"exit {p.returncode}: {p.stderr}"
         if p.stdout.rstrip("\n") != h["out"]: return name, f"wanted {h['out']!r}, got {p.stdout!r}"
