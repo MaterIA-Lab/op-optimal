@@ -8,6 +8,9 @@ import os, re, shutil, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # (name, file, text to find exactly once, replacement)
 FAULTS = [
+    ('facts: same assignment in both branches lost', "sema.rs",
+     'let eb = std::mem::replace(&mut self.env, ea.clone());',
+     'let eb = std::mem::replace(&mut self.env, env0);'),
     ('facts: div upper off by one', "sema.rs",
      '(0, b / c.max(1))',
      '(0, b / (c.max(1) + 1))'),

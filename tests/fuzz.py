@@ -138,6 +138,13 @@ class Gen:
             return s.call(ind)
         if d > 0 and k < .88:
             c, fc = s.cond(2); a, fa = s.block(r.randint(1, 3), d - 1, ind + 1); b, fb = s.block(r.randint(0, 3), d - 1, ind + 1)
+            live = [v for v in s.vars if v in s.mut]
+            if live and r.random() < .3:
+                # Both branches end by giving a variable the same value.
+                x = r.choice(live); y, fy = s.expr(s.vars[x], 0); a += f"\n{p}    {x} = {y};"; b += f"\n{p}    {x} = {y};"
+                def both(e):
+                    (fa if fc(e) else fb)(e); e[x] = fy(e)
+                return f"{p}if {c} {{\n{a}\n{p}}} else {{\n{b}\n{p}}}", both
             return f"{p}if {c} {{\n{a}\n{p}}} else {{\n{b}\n{p}}}", lambda e: fa(e) if fc(e) else fb(e)
         if d > 0 and k < .96:
             n = s.name(); lo, hi = r.randint(-3, 3), r.randint(-3, 12); t = "i64"; s.loop += 1

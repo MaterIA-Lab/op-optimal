@@ -36,7 +36,7 @@ Rest of step 0 of the roadmap: audit `sema.rs`, the vectoriser's lane choice and
 
 Bugs 1 and 2 were found by reading, 3 by the new fuzzer. For bug 1 no program that breaks memory safety was found: the result of such a comparison is never used as a fact. The limit is now 255 parameters, and the build fails if the area stops being large enough.
 
-No wrong fact was found in `sema.rs`, and no wrong register allocation.
+No wrong fact was found in `sema.rs`, and no wrong register allocation. **Corrected later the same day:** there was one in `sema.rs`; see [the lost assignment](../2026-12-31-lost-assignment/README.md).
 
 ## What was built
 

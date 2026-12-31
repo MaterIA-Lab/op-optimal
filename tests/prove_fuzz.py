@@ -88,7 +88,7 @@ class Gen:
             a, fa = s.cond(d - 1); b, fb = s.cond(d - 1); o = r.choice(["&&", "||"])
             return f"({a} {o} {b})", (lambda e: fa(e) and fb(e)) if o == "&&" else (lambda e: fa(e) or fb(e))
         if d > 0 and r.random() < .15: a, fa = s.cond(d - 1); return f"!({a})", lambda e: not fa(e)
-        t = r.choice(list(set(s.vars.values())) or list(T)); a, fa = s.expr(t, min(d, 1)); b, fb = s.expr(t, min(d, 1)); o = r.choice(["<", "<=", ">", ">=", "==", "!="])
+        t = r.choice(sorted(set(s.vars.values())) or list(T)); a, fa = s.expr(t, min(d, 1)); b, fb = s.expr(t, min(d, 1)); o = r.choice(["<", "<=", ">", ">=", "==", "!="])
         import operator as O
         g = {"<": O.lt, "<=": O.le, ">": O.gt, ">=": O.ge, "==": O.eq, "!=": O.ne}[o]
         return f"({a} {o} {b})", lambda e: g(fa(e), fb(e))

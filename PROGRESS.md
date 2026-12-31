@@ -8,7 +8,7 @@ _Last updated: 2026-12-31._
 
 A review on 31 December found **three memory-safety bugs** in the optimiser: programs the compiler had accepted could write or read outside their arrays. All three are fixed ([details](runs/2026-12-31-vectoriser-soundness/)). The safety claim rests on tests and review, not on a proof of the compiler.
 
-A second review the same day went through the parts nobody had checked. It found three more bugs, none of them in the proofs: one gave wrong results, one crashed programs with more than about 500 parameters, one crashed the compiler ([details](runs/2026-12-31-translation-audit/)). All are fixed.
+A second review the same day went through the parts nobody had checked. It found three more bugs, none of them in the proofs: one gave wrong results, one crashed programs with more than about 500 parameters, one crashed the compiler ([details](runs/2026-12-31-translation-audit/)). All are fixed. Hours later one of the new tests found a seventh, in a part we had just called clean: an assignment made in both branches of an `if` could be lost ([details](runs/2026-12-31-lost-assignment/)). It is fixed too.
 
 There is a working compiler. It turns Optimal programs into small Linux programs (the image blur is 2.5 KB) without any other tool underneath. On six small tests it reaches **0.88×** the speed of the fastest of gcc, clang and Rust. So it is not faster than them yet. It is level with Rust written in its safe subset.
 
@@ -17,7 +17,7 @@ There is a working compiler. It turns Optimal programs into small Linux programs
 - **Safety without checks, on these tests.** In all six kernels the compiler proved every array access and every arithmetic operation, so no safety check is left. SHA-256 also gives the official NIST answer for "abc".
 - **Using that knowledge.** Loops are vectorised without first testing whether arrays overlap, because the language already rules it out. The matrix product is level with gcc (1.02×, within noise).
 - **Finding our own bugs.** A program generator compares the compiler with a separate, simple interpreter. It found several real bugs on the first day. It could not reach three others, because it only wrote very simple loops; it now writes many more shapes, loops that never end included, and the last 12,000 programs matched.
-- **The compiler checks itself more.** It retraces where every number is kept in the processor, for every program, and writes nothing if one is out of place. A second generator tries to make it prove false statements: none of 185,425 was accepted. We also broke the compiler on purpose in 56 places, and the tests noticed every one. We chose those places ourselves, so that is not a guarantee.
+- **The compiler checks itself more.** It retraces where every number is kept in the processor, for every program, and writes nothing if one is out of place. A second generator tries to make it prove false statements: it found one real bug, and since the fix none of 556,887 was accepted. We also broke the compiler on purpose in 57 places, and the tests noticed every one. We chose those places ourselves, so that is not a guarantee.
 
 ## What does not work
 
@@ -35,10 +35,11 @@ First, a clearer internal picture of loops inside the compiler ([why](notes/desi
 Generated from the run logs by `scripts/build_progress.py`. Newest first.
 
 <!-- RUNS:START -->
-4 runs: 1 promising, 3 diagnostic.
+5 runs: 1 promising, 4 diagnostic.
 
 | Date | Run | Verdict | Result | What we learned |
 |---|---|---|---|---|
+| 2026-12-31 08:30 | [An assignment lost after an if, found by the new false-statement test](runs/2026-12-31-lost-assignment/) | 🔎 diagnostic | 1 bug fixed; 0 of 556,887 false statements accepted afterwards | When both branches of an if gave a variable the same new value, the compiler kept the old one, so correct programs printed wrong results. The test that asks for proofs of false statements found it in the automatic checks, hours after we wrote that this part had no wrong fact. It is fixed. |
 | 2026-12-31 01:30 | [Checking the parts of the compiler that nothing proved](runs/2026-12-31-translation-audit/) | 🔎 diagnostic | 3 bugs fixed; 0 of 185,425 false statements accepted; 56 of 56 injected faults caught | An audit found three more compiler bugs, one that printed wrong results, one that crashed programs with over 500 parameters and one that crashed the compiler. All are fixed. The compiler now checks its own use of registers in every program, and two new test tools attack what it believes. None of 185,425 false statements was accepted as proved. |
 | 2026-12-31 00:30 | [Three memory-safety bugs in the optimiser, and a fuzzer that can find them](runs/2026-12-31-vectoriser-soundness/) | 🔎 diagnostic | 3 bugs fixed; 36,000 fuzzed programs with no mismatch afterwards | The compiler accepted programs that wrote or read outside their arrays, or printed wrong values, because of three optimiser bugs. All are fixed with tests, at no measurable speed cost. The earlier claim that the random-program tests matched was true but those tests could not reach these cases. |
 | 2026-12-30 21:48 | [AVX2 loops and rotations](runs/2026-12-30-simd-and-rotations/) | 🟡 promising | 0.88× overall, 0.60× to 1.02× per kernel | A small vectoriser and rotate recognition raise Optimal from 0.51× to 0.88× the speed of the fastest C or Rust on six kernels. It is level with safe Rust overall and still behind gcc. |

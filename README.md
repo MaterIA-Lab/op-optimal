@@ -37,6 +37,7 @@ It is an experiment. Do not use it for anything that matters: see "Trust" in [SP
 
 | | |
 |---|---|
+| [docs/guide.md](docs/guide.md) | How to write Optimal, for AI agents: start here |
 | [SPEC.md](SPEC.md) | The language as it works today, and what has to be trusted |
 | [ROADMAP.md](ROADMAP.md) | Where it goes, in order, with exit tests |
 | [PROGRESS.md](PROGRESS.md) | What works and what does not so far, in plain language |

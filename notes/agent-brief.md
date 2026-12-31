@@ -21,7 +21,7 @@ Memory-safe language for agents whose compiler uses proved facts to beat gcc, cl
 | Sparse product | 0.91× vs clang | same | inspect the 16-iteration inner loop |
 | Reassociable floats `+~ *~` | reserved in the grammar, rejected by sema | SPEC.md | needed before float reductions |
 | Structured loop level above SSA | designed, not started; **next line** | [design](design/loop-level-ir.md) | step 1: define the tree, lower it to today's graph, same binaries |
-| Compiler soundness | loop passes, sema, lane choice and register allocation audited, 6 bugs fixed; every register allocation is checked at compile time | [loops](../runs/2026-12-31-vectoriser-soundness/README.md), [rest](../runs/2026-12-31-translation-audit/README.md) | a check for each optimisation, on the loop level |
+| Compiler soundness | loop passes, sema, lane choice and register allocation audited, 7 bugs fixed (the last one after the audit, by CI); every register allocation is checked at compile time | [loops](../runs/2026-12-31-vectoriser-soundness/README.md), [rest](../runs/2026-12-31-translation-audit/README.md) | a check for each optimisation, on the loop level |
 | WebAssembly back end | not started | | from the same SSA, before `x64.rs` |
 | Certificates for optimisations | not started; only inequality proofs and register allocations are checked | SPEC.md, "Trust" | start with loop-invariant motion |
 
@@ -44,8 +44,8 @@ Same algorithm, same input, same checksum. Kernel time only, one pinned core, in
 ## Environment and harness notes
 
 - Host `cloud-xeon-2.1` is shared and noisy: up to 15% between processes, sometimes far more. Under 10% is undecided.
-- `tests/fuzz.py N FIRST_SEED`: 6,000 programs take about 4.5 minutes on 2 cores (each is built twice). Seeds used: up to 7206000, 1000000000 to 1300006000, and 202612310000 to 202612316000. A single call over 10 minutes is killed here: run in blocks of 6,000. `OPTIMAL=path` makes every test use another compiler.
-- `tests/prove_fuzz.py N FIRST_SEED`: 20,000 functions take under 2 minutes. Seeds used: 0 to 1060000, 5000000 to 9004000, 70000000 to 70003000, 200000000 to 200020000.
+- `tests/fuzz.py N FIRST_SEED`: 6,000 programs take about 4.5 minutes on 2 cores (each is built twice). Seeds used: up to 7206000, 1000000000 to 1400006000, and 202612310000 to 202612316000. A single call over 10 minutes is killed here: run in blocks of 6,000. `OPTIMAL=path` makes every test use another compiler.
+- `tests/prove_fuzz.py N FIRST_SEED`: 20,000 functions take under 2 minutes. Seeds used: 0 to 1060000, 5000000 to 9004000, 70000000 to 70003000, 200000000 to 200020000, 300000000 to 300060000; CI uses run number × 5000. Seeds before 2026-12-31 08:00 do not reproduce (set order).
 - `tests/mutants.py [name] [N]`: about 25 seconds per fault, 25 minutes for all; run it in the background. A broken program may print without end and use up the memory; the kernel then kills it.
 - `--stress-alloc=N` places values at random; use it when a bug may depend on registers.
 - `optimal ir FILE` prints the optimised IR; `--no-vec` disables the vectoriser.
@@ -56,7 +56,7 @@ Same algorithm, same input, same checksum. Kernel time only, one pinned core, in
 ## Run ledger
 
 <!-- RUNS:START -->
-4 runs: 1 promising, 3 diagnostic.
+5 runs: 1 promising, 4 diagnostic.
 
 | Run | Date | Verdict | Idea | Result | Baseline | Closes | Opens | Model |
 |---|---|---|---|---|---|---|---|---|
@@ -64,6 +64,7 @@ Same algorithm, same input, same checksum. Kernel time only, one pinned core, in
 | [2026-12-30-simd-and-rotations](../runs/2026-12-30-simd-and-rotations/) | 2026-12-30 21:48 | promising | — | 0.88× overall, 0.60× to 1.02× per kernel | fastest of gcc, clang and Rust per kernel | vectorise loops; recognise rotations | narrow lanes; SHA-256 instruction selection; sparse inner loop | not captured |
 | [2026-12-31-vectoriser-soundness](../runs/2026-12-31-vectoriser-soundness/) | 2026-12-31 00:30 | diagnostic | — | 3 bugs fixed; 36,000 fuzzed programs with no mismatch afterwards | the compiler at adae184 | loop guard assumption; live-out values in vector loops; load hoisting over endless loops | structured loop level above SSA; then narrow lanes | claude-sonnet-5-6 (configured id; the serving model may differ) |
 | [2026-12-31-translation-audit](../runs/2026-12-31-translation-audit/) | 2026-12-31 01:30 | diagnostic | — | 3 bugs fixed; 0 of 185,425 false statements accepted; 56 of 56 injected faults caught | the compiler at 28baaae | audit of sema.rs; audit of the register allocator; fuzzing endless loops and arrays of indices | check each optimisation; structured loop level step 1 | claude-sonnet-5-6 (configured id; the serving model may differ) |
+| [2026-12-31-lost-assignment](../runs/2026-12-31-lost-assignment/) | 2026-12-31 08:30 | diagnostic | — | 1 bug fixed; 0 of 556,887 false statements accepted afterwards | the compiler at dfc4e08 | — | — | claude-sonnet-5-6 (configured id; the serving model may differ) |
 
 Summaries, oldest first:
 
@@ -71,4 +72,5 @@ Summaries, oldest first:
 - **2026-12-30-simd-and-rotations** (promising): A small vectoriser and rotate recognition raise Optimal from 0.51× to 0.88× the speed of the fastest C or Rust on six kernels. It is level with safe Rust overall and still behind gcc.
 - **2026-12-31-vectoriser-soundness** (diagnostic): The compiler accepted programs that wrote or read outside their arrays, or printed wrong values, because of three optimiser bugs. All are fixed with tests, at no measurable speed cost. The earlier claim that the random-program tests matched was true but those tests could not reach these cases.
 - **2026-12-31-translation-audit** (diagnostic): An audit found three more compiler bugs, one that printed wrong results, one that crashed programs with over 500 parameters and one that crashed the compiler. All are fixed. The compiler now checks its own use of registers in every program, and two new test tools attack what it believes. None of 185,425 false statements was accepted as proved.
+- **2026-12-31-lost-assignment** (diagnostic): When both branches of an if gave a variable the same new value, the compiler kept the old one, so correct programs printed wrong results. The test that asks for proofs of false statements found it in the automatic checks, hours after we wrote that this part had no wrong fact. It is fixed.
 <!-- RUNS:END -->
