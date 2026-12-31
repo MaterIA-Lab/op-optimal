@@ -169,12 +169,13 @@ fn memory_operand(f: &Func, fold: &[bool], v: V, is: impl Fn(V) -> bool) -> Opti
         // `cond` reads the first operand of < and <= second.
         Op::FCmp(c, a, b) if fold[v as usize] => { let x = if matches!(c, CC::Lt | CC::Le) { a } else { b }; is(x).then_some(x) }
         Op::Cmp(_, a, b) => {
-            if let Some(k) = konst(b) { let r = ty(a).range(); return (is(a) && size(a) != 2 && (size(a) == 8 || (r.0 <= k as i128 && k as i128 <= r.1))).then_some(a); }
+            // The processor joins a comparison and its jump into one step, but not one of memory with
+            // a constant: folding that load gains nothing, and sieve was slower with it.
+            if konst(a).or(konst(b)).is_some() { return None; }
             // The type of an exact sum says what it must fit once checked, not that it does.
             let exact = |x: V, t: P| matches!(f.ops[x as usize], Op::Load(..) | Op::Param | Op::Un(UO::Wrap, _)) && { let (r, s) = (ty(x).range(), t.range()); s.0 <= r.0 && r.1 <= s.1 };
             [(b, a), (a, b)].into_iter().find(|&(m, x)| is(m) && (size(m) == 8 || (size(m) == 4 && exact(x, ty(m))))).map(|m| m.0)
         }
-        Op::Check(c, _) | Op::Sel(c, ..) => (is(c) && ty(c) == P::Bool).then_some(c),
         _ => None,
     }
 }
@@ -198,7 +199,6 @@ fn fold_loads(f: &Func, b: B, uses: &[u32], fold: &mut [bool]) {
         let at = if !matches!(f.ops[v as usize], Op::Cmp(..) | Op::FCmp(..)) || !fold[v as usize] { i } else if uses[v as usize] == 1 { user[&v] } else { continue };
         if let Some(m) = memory_operand(f, fold, v, |x| until.get(&x).is_some_and(|&u| u > at)) { fold[m as usize] = true; }
     }
-    if let Term::Br(c, ..) = f.blocks[b].term { if f.ty[c as usize] == P::Bool && matches!(f.ops[c as usize], Op::Load(..)) && until.get(&c).is_some_and(|&u| u > end) { fold[c as usize] = true; } }
 }
 /// Registers read by a value, looking through folded operands.
 fn leaves(f: &Func, fold: &[bool], v: V, out: &mut Vec<V>) { if fold[v as usize] { for u in f.ops[v as usize].uses() { leaves(f, fold, u, out); } } else { out.push(v); } }
@@ -420,12 +420,7 @@ impl Ctx<'_> {
                 // order as unsigned numbers there.
                 let t = self.f.ty[a as usize]; let w = t.size() == 8;
                 let c = if w || t.signed() { c } else { match c { CC::Lt => CC::B, CC::Le => CC::Be, CC::Gt => CC::A, CC::Ge => CC::Ae, c => c } };
-                if let Some(k) = self.imm(b) {
-                    let m = self.load_at(a);
-                    if t.size() == 1 { self.a.op(&[], false, &[0x80], 7, m, false, 1); self.a.b(&[k as u8]); }
-                    else if (-128..128).contains(&k) { self.a.op(&[], w, &[0x83], 7, m, false, 1); self.a.b(&[k as u8]); }
-                    else { self.a.op(&[], w, &[0x81], 7, m, false, 4); self.a.i32(k); }
-                } else if let L::R(r) = self.l(b) { let m = self.load_at(a); self.a.op(&[], w, &[0x39], r, m, false, 0); }
+                if let L::R(r) = self.l(b) { let m = self.load_at(a); self.a.op(&[], w, &[0x39], r, m, false, 0); }
                 else { let m = self.load_at(a); self.extend(t, RDX, m); let m = self.rmo(b, RAX); self.a.rm(&[0x3B], RDX, m); }
                 return cc(c);
             }
@@ -446,7 +441,6 @@ impl Ctx<'_> {
                 self.a.vex(if s { 0 } else { 1 }, 1, false, false, 0x2E, r, 0, m);
                 return c;
             }
-            Op::Load(..) => { let m = self.load_at(v); self.a.op(&[], false, &[0x80], 7, m, false, 1); self.a.b(&[0]); return 5; }
             _ => {}
         } }
         if let L::I(c) = self.l(v) { self.a.mov_imm(RAX, c); self.a.rm(&[0x85], RAX, M::Reg(RAX)); return 5; }
