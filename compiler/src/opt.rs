@@ -326,6 +326,7 @@ fn gvn(f: &mut Func) {
                     let r = root(f, p); mem.retain(|k, _| root(f, k.0) != r);
                     if t == f.ty[x as usize] { mem.insert((p, i, t), x); }
                 }
+                // No block mixes these with scalar loads today; no test can reach it.
                 Op::VStore(_, p, ..) => { let r = root(f, p); mem.retain(|k, _| root(f, k.0) != r); }
                 Op::Call(..) | Op::Rt(..) => mem.clear(),
                 Op::Check(c, _) => {

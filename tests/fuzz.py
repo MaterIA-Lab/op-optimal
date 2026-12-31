@@ -232,19 +232,21 @@ class Gen:
         """Reads elements, may change their arrays, and only then uses what it read, once each:
         the shape in which an instruction could read memory by itself, too late."""
         import operator as O
-        r = s.r; p = "    " * ind; t = r.choice(["i32", "u32", "i64", "u64", "u8", "i8", "u16", "i16"]); As = [n for n, (u, _) in s.arr.items() if u == t] or s.base
+        r = s.r; p = "    " * ind; t = r.choice([u for u, _ in s.arr.values() if u in ("u32", "i64", "u64")] or ["u32"]) if r.random() < .7 else r.choice(list(T)); As = [n for n, (u, _) in s.arr.items() if u == t] or s.base
         t = s.arr[As[0]][0]; As = [n for n in As if s.arr[n][0] == t]; W = r.choice([t, t, "i64" if t[0] == "i" else "u64"])
-        src, fs, xs = [], [], []
+        src, fs, xs, at = [], [], [], []
         for _ in range(r.randint(1, 3)):
-            n = r.choice(As); x = s.name(); i, fi = s.idx(64) if r.random() < .5 else s.knob(); xs.append(x)
+            n = r.choice(As); x = s.name(); i, fi = s.idx(64) if r.random() < .5 else s.knob(); xs.append(x); at.append((n, i, fi))
             src.append(f"{p}let {x}: {t} = {n}[{i}];"); fs.append(lambda e, n=n, x=x, fi=fi: e.__setitem__(x, e[n][fi(e)]))
         for _ in range(r.choice([0, 1, 1, 2])):
             if r.random() < .2: a, f = s.recursive(); src.append(p + a); fs.append(f); continue
-            n = r.choice(As + list(s.arr)); i, fi = s.knob(); a, f = s.expr(s.arr[n][0], 1)
+            n = r.choice(As + list(s.arr)); i, fi = s.knob()
+            if r.random() < .5: n, i, fi = r.choice(at)  # exactly what was read
+            a, f = s.expr(s.arr[n][0], 1)
             src.append(f"{p}{n}[{i}] = {a};"); fs.append(lambda e, n=n, fi=fi, f=f: e[n].__setitem__(fi(e), f(e)))
         text, val = s.expr(W, 1)
         for x in xs:
-            o = r.choice(["+%", "-%", "*%", "&", "|", "^"]); up = f"{W}({x})" if W != t else x; back = r.random() < .5
+            o = r.choice(["+%", "+%", "-%", "-%", "*%", "&", "|", "^"]); up = f"{W}({x})" if W != t else x; back = r.random() < .5
             def g(e, v=val, o=o, x=x, back=back):
                 a, b = v(e), e[x]; a, b = (a, b) if back else (b, a)
                 return wrap({"+%": a + b, "-%": a - b, "*%": a * b, "&": a & b, "|": a | b, "^": a ^ b}[o], W)
@@ -253,7 +255,11 @@ class Gen:
             # The last element read decides a branch instead.
             n = r.choice(As); i, fi = s.knob(); o, c = r.choice([("<", O.lt), ("<=", O.le), (">", O.gt), (">=", O.ge), ("==", O.eq), ("!=", O.ne)]); x = s.name()
             y, fy = s.lit(t) if r.random() < .5 else (lambda a: (a[0], a[1]))(s.expr(t, 1)); src.append(f"{p}let {x}: {t} = {n}[{i}];"); fs.append(lambda e, n=n, x=x, fi=fi: e.__setitem__(x, e[n][fi(e)]))
-            a, b, swap = x, y, r.random() < .5; k = f"{b} {o} {a}" if swap else f"{a} {o} {b}"; z, fz = s.expr(W, 1); inner = (text, val); m = s.name()
+            a, b, swap = x, y, r.random() < .5
+            if t not in ("i64", "u64") and r.random() < .3:
+                # Against a number that the element type may not have.
+                z = r.choice([-1, 128, 255, 256, 300, -129, -300, 1 << 16, (1 << 31) - 1, 1 << 31, -(1 << 31) - 1, (1 << 32) - 1, 1 << 32, (1 << 32) + 5]); a, b, fy = f"i64({x})", f"i64({z})", lambda e, z=z: z
+            k = f"{b} {o} {a}" if swap else f"{a} {o} {b}"; z, fz = s.expr(W, 1); inner = (text, val); m = s.name()
             src.append(f"{p}var {m}: {W} = {z};\n{p}if {k} {{ {m} = {text}; }}")
             def h(e): u, w = e[x], fy(e); e[m] = fz(e); e[m] = inner[1](e) if (c(w, u) if swap else c(u, w)) else e[m]
             fs.append(h); text, val = m, lambda e: e[m]
@@ -281,11 +287,12 @@ class Gen:
             if k == 2: return f"(({x} & {y}) | ({x} & {z}))", lambda e: wrap((fx(e) & fy(e)) | (fx(e) & fz(e)), t)
             return f"({z} & ({ones} ^ {x}))", lambda e: wrap(fz(e) & ~fx(e), t)
         def chain():
-            o = r.choice(["+%", "+%", "^", "*%", "&", "|"]); xs = [bitmix() if r.random() < .3 else leaf() for _ in range(r.randint(2, 7))]; text = xs[0][0]
-            for x in xs[1:]: text = f"({text} {o} {x[0]})" if r.random() < .8 else f"({x[0]} {o} {text})"
+            o = r.choice(["+%", "+%", "^", "*%", "&", "|", "-%"]); xs = [bitmix() if r.random() < .3 else leaf() for _ in range(r.randint(2, 7))]; text = xs[0][0]
+            turn = [r.random() < .2 for _ in xs]
+            for x, w in zip(xs[1:], turn[1:]): text = f"({x[0]} {o} {text})" if w else f"({text} {o} {x[0]})"
             def g(e):
                 a = xs[0][1](e)
-                for _, f in xs[1:]: c = f(e); a = wrap({"+%": a + c, "^": a ^ c, "*%": a * c, "&": a & c, "|": a | c}[o], t)
+                for (_, f), w in zip(xs[1:], turn[1:]): c = f(e); a = wrap({"-%": c - a if w else a - c, "+%": a + c, "^": a ^ c, "*%": a * c, "&": a & c, "|": a | c}[o], t)
                 return a
             return text, g
         steps = []
