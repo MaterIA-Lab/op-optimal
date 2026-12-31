@@ -1,0 +1,12 @@
+//! exit: 101
+//! out: 
+//! err: index into `a` is
+// The optimiser moves `k` out of the loop and leaves `i + c` as a pure address offset. With the
+// smallest i64 as `c`, which has no positive counterpart, the compiler used to crash.
+fn f(n: i64, a: &[i32; n], k: i64) -> i32 effects trap {
+    var s: i32 = 0;
+    for i in 0..3 { s = s +% a[k +% i +% -9223372036854775808]; }
+    return s;
+}
+fn main() -> i32 effects alloc, trap { region { let a = alloc [i32; 4]; return f(_, &a, i64%(clock())); } }
+fn clock() -> u64 { return 5; }
