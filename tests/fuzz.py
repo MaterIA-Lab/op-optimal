@@ -128,6 +128,7 @@ class Gen:
             return f"{p}{n}[{i}] = {a};", g
         if s.arr and k < .82:
             q = r.random()
+            if r.random() < .15: return s.narrow(ind)
             if q < .12: return s.fixed(ind)
             if q < .16: return s.waits(ind)
             if q < .2: return s.link(ind)
@@ -325,6 +326,106 @@ class Gen:
         def g(e):
             for i in range(lo[1](e), hi[1](e)): e[v] = i; e[n][i] = f(e)
         return f"{p}for {v} in {lo[0]}..{hi[0]} {{ {n}[{v}] = {a}; }}", g
+    def narrow_expr(s, W, v, d, arrays, ks):
+        """A sum, product or shift over narrow arrays, computed in type W. Returns the text, the
+        function of the position, and the interval of the value, so that exact operators are used
+        exactly where the compiler can prove them."""
+        r = s.r; lim = T[W]
+        def lit(c): return f"{W}({c})", lambda i, c=c: c, (c, c)
+        def edge():
+            c = r.choice([0, 1, 2, 3, 7, 9, 15, 127, 128, 255, 256, 257, 7282, 32767, 32768, 65535, 65536, -1, -128, -32768, -32769, r.randint(-70000, 70000)])
+            return min(max(c, lim[0]), lim[1])
+        def leaf():
+            if ks and r.random() < .15: return ks[0]
+            if r.random() < .2: return lit(edge())
+            n, t, data = r.choice(arrays); o = r.choice([0, 0, 0, 1, 2]); at = f"{v} + {o}" if o else v
+            if lim[0] <= T[t][0] and T[t][1] <= lim[1]: return f"{W}({n}[{at}])", lambda i, data=data, o=o: data[i + o], T[t]
+            return f"{W}%({n}[{at}])", lambda i, data=data, o=o: wrap(data[i + o], W), lim
+        def binary(o, x, y):
+            (a, fa, ia), (b, fb, ib) = x, y
+            if o in ("+", "-", "*"):
+                c = [p + q if o == "+" else p - q if o == "-" else p * q for p in ia for q in ib]
+                op = {"+": lambda p, q: p + q, "-": lambda p, q: p - q, "*": lambda p, q: p * q}[o]
+                if lim[0] <= min(c) and max(c) <= lim[1] and r.random() < .8:
+                    return f"({a} {o} {b})", lambda i: op(fa(i), fb(i)), (min(c), max(c))
+                return f"({a} {o}% {b})", lambda i: wrap(op(fa(i), fb(i)), W), lim
+            op = {"&": lambda p, q: p & q, "|": lambda p, q: p | q, "^": lambda p, q: p ^ q}[o]
+            return f"({a} {o} {b})", lambda i: wrap(op(fa(i), fb(i)), W), (0, min(ia[1], ib[1])) if o == "&" and ia[0] >= 0 and ib[0] >= 0 else lim
+        def shift(x, k, left):
+            a, fa, (lo, hi) = x
+            if left: return f"({a} << {W}({k}))", lambda i: wrap(fa(i) << k, W), lim
+            return f"({a} >> {W}({k}))", lambda i: fa(i) >> k, (lo >> k, hi >> k)
+        if d == 0: return leaf()
+        x = s.narrow_expr(W, v, d - 1, arrays, ks); k = r.random(); bits = int(W[1:])
+        if k < .2: return shift(x, r.randrange(bits), r.random() < .3)
+        if k < .4:
+            # A product followed by a shift near 16: the shape of fixed-point arithmetic.
+            m = binary("*", x, lit(edge()) if r.random() < .7 else s.narrow_expr(W, v, d - 1, arrays, ks))
+            return shift(m, min(bits - 1, r.choice([8, 14, 15, 16, 16, 16, 17, 20, 24, 31])), False)
+        y = s.narrow_expr(W, v, d - 1, arrays, ks)
+        if k < .48:
+            n = r.choice(["min", "max"]); f = min if n == "min" else max
+            return f"{n}({x[0]}, {y[0]})", lambda i: f(x[1](i), y[1](i)), (f(x[2][0], y[2][0]), f(x[2][1], y[2][1]))
+        if k < .58:
+            import operator as O
+            n, g = r.choice([("<", O.lt), ("<=", O.le), (">", O.gt), (">=", O.ge), ("==", O.eq), ("!=", O.ne)])
+            z = s.narrow_expr(W, v, d - 1, arrays, ks)
+            return (f"select({x[0]} {n} {y[0]}, {z[0]}, {x[0]})", lambda i: z[1](i) if g(x[1](i), y[1](i)) else x[1](i),
+                    (min(x[2][0], z[2][0]), max(x[2][1], z[2][1])))
+        return binary(r.choice(["+", "+", "+", "-", "*", "&", "|", "^"]), x, y)
+    def high_half(s, W, v, arrays, a, f):
+        """A product of two 16-bit numbers shifted by 16 or more, sometimes mixed with another
+        expression: unsigned, signed, and pairs that fit neither."""
+        r = s.r; n, t, data = r.choice(arrays); mix = int(W[1:]) >= 32
+        if not mix: W = "i32"
+        if W in ("i32", "i64") and t[0] == "u" and r.random() < .7: W = "u32" if W == "i32" else "u64"; mix = False
+        bits = int(W[1:])
+        same = [x for x in arrays if x[1][0] == t[0]]
+        def leaf(n, t, data, o):
+            conv = f"{W}(" if T[W][0] <= T[t][0] and T[t][1] <= T[W][1] else f"{W}%("
+            return f"{conv}{n}[{v} + {o}])", lambda i: wrap(data[i + o], W)
+        x, fx = leaf(n, t, data, 0)
+        if r.random() < .5: y, fy = leaf(*r.choice(same if r.random() < .8 else arrays), 1)
+        else:
+            c = r.choice([3, 255, 7282, 32767, 32768, 65535, 65536] if t[0] == "u" or r.random() < .2 else [-32768, -7282, -1, 3, 32767, 32768])
+            c = min(max(c, T[W][0]), T[W][1]); y, fy = f"{W}({c})", lambda i, c=c: c
+        sh = min(bits - 1, r.choice([15, 16, 16, 17, 18, 24, 30, 31, 32]))
+        text = f"(({x} *% {y}) >> {W}({sh}))"; g = lambda i: wrap(fx(i) * fy(i), W) >> sh
+        if mix and r.random() < .4:
+            o = r.choice(["+%", "^"]); return f"({text} {o} {a})", lambda i: wrap(g(i) + f(i) if o == "+%" else g(i) ^ f(i), W)
+        return text, g
+    def narrow(s, ind):
+        """Loops over 8- and 16-bit arrays, long enough for every lane width."""
+        r = s.r; p = "    " * ind; v = s.name(); z = s.name(); h = s.name(); N = 200
+        names = [s.name() for _ in range(3)]; types = [r.choice(["u8", "u8", "i8", "u16", "i16"]) for _ in names]
+        fills = []
+        for t in types:
+            mul, add, sh = r.randrange(1, 1 << 30) | 1, r.randrange(1 << 20), r.choice([0, 3, 7, 11])
+            fills.append((mul, add, sh, [wrap((z_ * mul + add) >> sh, t) for z_ in range(N)]))
+        data = [list(f[3]) for f in fills]
+        arrays = [(names[1], types[1], data[1]), (names[2], types[2], data[2])]
+        d, dt = names[0], types[0]; W = r.choice(["i16", "u16", "i32", "i32", "u32", "i64"])
+        ks = []
+        if r.random() < .3:
+            j = r.randrange(64); k = (j * 37 + 11) % 64; ks = [(f"{W}(knob[{j}])", lambda i, k=k: k, (0, 63))]
+        a, f, _ = s.narrow_expr(W, v, r.randint(1, 4), arrays, ks)
+        if r.random() < .3: a, f = s.high_half(W, v, arrays, a, f)
+        lo, hi = r.randrange(0, 40), r.choice([N - 2, N - 2, r.randrange(0, N - 2), 33, 64, 65])
+        acc = "" if r.random() < .8 else f" {names[1]}[{v}] = {types[1]}%({a});"
+        q = "print_u64(u64"
+        head = "".join(f"{p}    let {n} = alloc [{t}; {N}];\n{p}    for {z} in 0..{N} {{ {n}[{z}] = {t}%(({z} * {m} + {ad}) >> {sh}); }}\n" for n, t, (m, ad, sh, _) in zip(names, types, fills))
+        text = (f"{p}region {{\n{head}{p}    for {v} in {lo}..{hi} {{ {d}[{v}] = {dt}%({a});{acc} }}\n"
+                f"{p}    var {h}: u64 = 0;\n{p}    for {z} in 0..{N} {{ {h} = {h} *% 1000003 +% u64%({d}[{z}]) +% u64%({names[1]}[{z}]) *% 31; }}\n"
+                f"{p}    {q}({h})); newline();\n{p}}}")
+        def g(e):
+            out, second = list(fills[0][3]), data[1]; second[:] = fills[1][3]
+            for i in range(lo, hi):
+                out[i] = wrap(f(i), dt)
+                if acc: second[i] = wrap(f(i), types[1])
+            x = 0
+            for i in range(N): x = (x * 1000003 + out[i] + second[i] * 31) % (1 << 64)
+            e["out"].append(str(x))
+        return text, g
     def region(s, d, ind):
         """A nested region with its own array, which must start zeroed even in reused memory."""
         r = s.r; p = "    " * ind; n = s.name(); t = r.choice(["i32", "u8", "u32", "i64"]); w = s.name()

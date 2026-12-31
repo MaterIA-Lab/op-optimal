@@ -5,7 +5,7 @@ Order matters more than dates. Each milestone has an exit test, and the next one
 | # | Milestone | Exit test | State |
 |---|---|---|---|
 | 0 | Core: types with ranges, proofs, regions, native code | Six kernels build with no run-time checks in the kernel; fuzzer finds no mismatch in 5,000 programs | reached 2026-12-30 |
-| 1 | Code quality | Geometric mean at least 1.00× the fastest of gcc, clang and Rust on the kernel set, same algorithm | 0.88× |
+| 1 | Code quality | Geometric mean at least 1.00× the fastest of gcc, clang and Rust on the kernel set, same algorithm | 1.00× [0.99, 1.01] on one host; sieve 0.89× and spmv 0.88× are under the 0.90× floor of [GOAL.md](GOAL.md) |
 | 2 | **First demo: image pipeline**, native and browser | One source, two targets, identical pixels; the compiler fuses stages and reuses buffers by itself and prints why each step is valid; compared with Halide | next after 1 |
 | 3 | Data and concurrency | Structs, layout chosen by the compiler, parallel loops with proved independence, `effects` with a memory limit | |
 | 4 | CPU renderer | Same image as a reference renderer; rays per second against Embree | |
@@ -23,9 +23,10 @@ Order by the measured gap to the fastest of gcc, clang and Rust (owner's priorit
    - Done: the fuzzer generates float arrays, calls with contracts, nested regions, `while` loops, endless loops, arrays of indices, calls that are not inlined and counters of every type.
    - Done: the benchmark reports confidence intervals and peak memory.
    - Done: `sema.rs`, the vectoriser and the register allocator audited ([design](notes/design/checking-the-compiler.md)). Every allocation is now checked. Not done: checking each optimisation.
-1. **Narrow lanes.** The blur uses 32-bit lanes where the value range proves 16 bits are enough. The range information is already there. Expected to close most of the gap to gcc (0.60×).
-2. **SHA-256:** 0.88× against gcc. Study the round's instruction selection and scheduling (`andn`, `lea`, register moves).
-3. **Sparse product:** 0.91× against clang. Look at the short inner loop.
+1. Done (2026-12-31): **narrow lanes** ([design](notes/design/narrow-lanes.md)). Blur went from 0.60× to 1.32× of the fastest reference on one host. Left: ranges from range types, division by a constant in vectors.
+2. **SHA-256:** 0.91× against gcc. Study the round's instruction selection and scheduling (`andn`, `lea`, register moves).
+3. **Sparse product:** 0.88× against clang. Look at the short inner loop.
+   **Sieve:** 0.89× against Rust. Its time moves by up to 5% with where the code is placed; study loop alignment first.
 4. **Reductions.** Implement `+~`, then vectorise sums. Compare with C under the same permission (`-fassociative-math`).
 5. **WebAssembly back end**, from the same SSA.
 6. **Stage fusion**, at a level above SSA, where loops and arrays are still visible.

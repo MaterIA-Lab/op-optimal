@@ -10,17 +10,18 @@ _Last updated: 2026-12-31._
 
 ## Goal in one line
 
-Memory-safe language for agents whose compiler uses proved facts to beat gcc, clang and Rust: at least 1.00× geometric mean on the same algorithms (see [GOAL.md](../GOAL.md)). Now 0.88× (`cloud-xeon-2.1`), 0.857× (`cloud-xeon-2.3-2c`).
+Memory-safe language for agents whose compiler uses proved facts to beat gcc, clang and Rust: at least 1.00× geometric mean on the same algorithms (see [GOAL.md](../GOAL.md)). Now 1.000× [0.988, 1.006] on `cloud-xeon-2.1-2c` (0.880× for the compiler before narrow lanes, same run); not reproduced on another host; sieve 0.89× and spmv 0.88× miss the 0.90× floor.
 
 ## State of each line of work
 
 | Line | Status | Evidence | Next step |
 |---|---|---|---|
-| Vectoriser (`vec.rs`) | works for map loops; no reductions, gathers or 16-bit lanes | [simd run](../runs/2026-12-30-simd-and-rotations/README.md) | derive the lane width from the intervals: blur sums fit in 16 bits, and `*7282 >> 16` is a high multiply (`vpmulhuw`) |
-| SHA-256 code | 0.88× vs gcc | same | compare the round's instructions; `andn` and register moves are suspects, not yet confirmed |
-| Sparse product | 0.91× vs clang | same | inspect the 16-iteration inner loop |
+| Vectoriser (`vec.rs`) | 8/16/32/64-bit lanes from ranges rebuilt in the pass, high multiply, vectorised epilogue; no reductions, gathers, vector division | [narrow lanes](../runs/2026-12-31-narrow-lanes/README.md), [design](design/narrow-lanes.md) | element ranges from range types; division by a constant |
+| SHA-256 code | 0.91× vs gcc | same | compare the round's instructions; `andn` and register moves are suspects, not yet confirmed |
+| Sparse product | 0.88× vs clang | same | inspect the 16-iteration inner loop |
 | Reassociable floats `+~ *~` | reserved in the grammar, rejected by sema | SPEC.md | needed before float reductions |
-| Structured loop level above SSA | designed, not started; **next line** | [design](design/loop-level-ir.md) | step 1: define the tree, lower it to today's graph, same binaries |
+| Sieve | 0.89× vs Rust; code placement alone moves it 6.3 to 6.8 ms | [narrow lanes](../runs/2026-12-31-narrow-lanes/README.md) | align loops, then compare the crossing loop |
+| Structured loop level above SSA | designed, not started; do when reductions or fusion need it | [design](design/loop-level-ir.md) | step 1: define the tree, lower it to today's graph, same binaries |
 | Compiler soundness | loop passes, sema, lane choice and register allocation audited, 7 bugs fixed (the last one after the audit, by CI); every register allocation is checked at compile time | [loops](../runs/2026-12-31-vectoriser-soundness/README.md), [rest](../runs/2026-12-31-translation-audit/README.md) | a check for each optimisation, on the loop level |
 | WebAssembly back end | not started | | from the same SSA, before `x64.rs` |
 | Certificates for optimisations | not started; only inequality proofs and register allocations are checked | SPEC.md, "Trust" | start with loop-invariant motion |
@@ -31,6 +32,8 @@ Memory-safe language for agents whose compiler uses proved facts to beat gcc, cl
 - **Assuming a loop shape in a pass over the CFG** (guarded on entry, ends, values leave only by exit arguments). Each assumption was a memory-safety bug; see the [run](../runs/2026-12-31-vectoriser-soundness/README.md).
 - **A checker that calls code of what it checks.** The first `regcheck.rs` used the allocator's `reads()`; a fault there broke 70 of 300 programs and it stopped none ([design](design/checking-the-compiler.md)).
 - **Reading a value's type as its width after widening.** `i64(x)` is replaced by `x`, so operands of one operation can have different types. Judge each operand, and constants by value.
+- **Deciding the same thing in the plan and again in the emission** of the vectoriser. They disagreed on a right shift and lost a value; one function (`right_shift`) decides, with one memo of ranges.
+- **Rewriting the C or Rust blur to speed it up** (16-bit sums, row pointers, slices; `-mprefer-vector-width=128`, `-funroll-loops`, `-fno-slp-vectorize`): no gain over 0.655 ms (gcc), 0.95 ms (clang, Rust). Intrinsics not tried.
 - **Treating the counter's increment as private to the loop control** when transforming loops. Value numbering shares it with `a[i + 1]`.
 
 ## Controls and references to beat
@@ -44,9 +47,10 @@ Same algorithm, same input, same checksum. Kernel time only, one pinned core, in
 ## Environment and harness notes
 
 - Host `cloud-xeon-2.1` is shared and noisy: up to 15% between processes, sometimes far more. Under 10% is undecided.
-- `tests/fuzz.py N FIRST_SEED`: 6,000 programs take about 4.5 minutes on 2 cores (each is built twice). Seeds used: up to 7206000, 1000000000 to 1500006000, and 202612310000 to 202612316000. A single call over 10 minutes is killed here: run in blocks of 6,000. `OPTIMAL=path` makes every test use another compiler.
-- `tests/prove_fuzz.py N FIRST_SEED`: 20,000 functions take under 2 minutes. Seeds used: 0 to 1060000, 5000000 to 9004000, 70000000 to 70003000, 200000000 to 200020000, 300000000 to 300060000; CI uses run number × 5000. Seeds before 2026-12-31 08:00 do not reproduce (set order).
+- `tests/fuzz.py N FIRST_SEED`: 6,000 programs take about 4.5 minutes on 2 cores (each is built twice). Seeds used: up to 7206000, 1000000000 to 1500006000, and 202612310000 to 202612366000. A single call over 10 minutes is killed here: run in blocks of 6,000. `OPTIMAL=path` makes every test use another compiler.
+- `tests/prove_fuzz.py N FIRST_SEED`: 20,000 functions take under 2 minutes. Seeds used: 0 to 1060000, 5000000 to 9004000, 70000000 to 70003000, 200000000 to 200020000, 300000000 to 300060000, 400000000 to 410010000; CI uses run number × 5000. Seeds before 2026-12-31 08:00 do not reproduce (set order).
 - `tests/mutants.py [name] [N]`: about 25 seconds per fault, 25 minutes for all; run it in the background. A broken program may print without end and use up the memory; the kernel then kills it.
+- A change that only moves code can move a benchmark by 5% (sieve). Before blaming a change, pad the old binary by the same amount.
 - `--stress-alloc=N` places values at random; use it when a bug may depend on registers.
 - `optimal ir FILE` prints the optimised IR; `--no-vec` disables the vectoriser.
 - Peak memory: measure through `bench/peak.c`, not `wait4` from Python (the parent's high-water mark is inherited).

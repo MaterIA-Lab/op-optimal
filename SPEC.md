@@ -97,6 +97,8 @@ Running out of arena memory also stops the program with a trap, with or without 
 
 The target is Linux on x86-64-v3 (AVX2, BMI2).
 
+The vectoriser computes innermost loops in lanes of 8, 16, 32 or 64 bits, the narrowest in which every result is identical to the one the written types give ([how](notes/design/narrow-lanes.md)). This changes speed, never a value.
+
 ## Trust
 
 What "proved" rests on today, stated plainly:

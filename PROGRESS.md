@@ -10,25 +10,25 @@ A review on 31 December found **three memory-safety bugs** in the optimiser: pro
 
 A second review the same day went through the parts nobody had checked. It found three more bugs, none of them in the proofs: one gave wrong results, one crashed programs with more than about 500 parameters, one crashed the compiler ([details](runs/2026-12-31-translation-audit/)). All are fixed. Hours later one of the new tests found a seventh, in a part we had just called clean: an assignment made in both branches of an `if` could be lost ([details](runs/2026-12-31-lost-assignment/)). It is fixed too.
 
-There is a working compiler. It turns Optimal programs into small Linux programs (the image blur is 2.5 KB) without any other tool underneath. On six small tests it reaches **0.88×** the speed of the fastest of gcc, clang and Rust. So it is not faster than them yet. It is level with Rust written in its safe subset.
+There is a working compiler. It turns Optimal programs into small Linux programs (the image blur is 2.7 KB) without any other tool underneath. On six small tests it is now **level on average** with the fastest of gcc, clang and Rust (1.00×, measured on one machine; it was 0.88× before). It is faster on the image blur (1.32×) and on the matrix product (1.06×), equal on following pointers, and still slower on SHA-256 (0.91×), the prime sieve (0.89×) and the sparse product (0.88×). The goal asks for no test under 0.90×, so it is not met.
 
 ## What works so far
 
 - **Safety without checks, on these tests.** In all six kernels the compiler proved every array access and every arithmetic operation, so no safety check is left. SHA-256 also gives the official NIST answer for "abc".
-- **Using that knowledge.** Loops are vectorised without first testing whether arrays overlap, because the language already rules it out. The matrix product is level with gcc (1.02×, within noise).
+- **Narrow arithmetic.** When the compiler can show that 8 or 16 bits are enough, it handles two or four times as many values per instruction. This took the image blur from 1.10 to 0.50 ms; the best C version takes 0.66 ms ([details](runs/2026-12-31-narrow-lanes/)).
+- **Using that knowledge.** Loops are vectorised without first testing whether arrays overlap, because the language already rules it out. The matrix product is level with or slightly ahead of gcc.
 - **Finding our own bugs.** A program generator compares the compiler with a separate, simple interpreter. It found several real bugs on the first day. It could not reach three others, because it only wrote very simple loops; it now writes many more shapes, loops that never end included, and the last 12,000 programs matched.
 - **The compiler checks itself more.** It retraces where every number is kept in the processor, for every program, and writes nothing if one is out of place. A second generator tries to make it prove false statements: it found one real bug, and since the fix none of 556,887 was accepted. We also broke the compiler on purpose in 57 places, and the tests noticed every one. We chose those places ourselves, so that is not a guarantee.
 
 ## What does not work
 
-- **Image blur is slower (0.60× to 0.61× on two machines).** gcc handles twice as many pixels per instruction. Optimal has the information to do the same but does not use it yet.
-- **SHA-256 (0.88×) and the sparse product (0.91×)** are behind the best reference.
+- **SHA-256 (0.91×), the prime sieve (0.89×) and the sparse product (0.88×)** are behind the best reference.
 - **"Proved" has limits.** Proofs and the use of registers are re-checked by small independent programs, but the optimisations and the rest of the compiler still have to be trusted.
 - **Missing:** structs, threads, the browser, network, sums in vector form, any system other than Linux on x86-64.
 
 ## What comes next
 
-First, a clearer internal picture of loops inside the compiler ([why](notes/design/loop-level-ir.md)). Then close the speed gap, then build the first demo: an image pipeline from one source for both native and browser. See [ROADMAP.md](ROADMAP.md).
+Close the three remaining gaps, repeat the measurements on a second machine, then build the first demo: an image pipeline from one source for both native and browser. See [ROADMAP.md](ROADMAP.md).
 
 ## All experiments
 
