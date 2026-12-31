@@ -1,0 +1,94 @@
+//! out: 2532672258 2534101548 1953280160 1543463040 3841950 6949339 76127299340 1710087307686343 9799721585536306249 10432728866473940446 138069637 3465976582 3281063073 1 4 1 4 3 5 3846496938 4045421012 
+//! stress: 100
+// Loads done by the instruction that uses them, and chains computed in another order.
+// The expected output was computed with exact integers in Python, not by any compiler.
+fn hash(u: &[u32; 40]) effects io, alloc {
+    var a: u32 = 1; var b: u32 = 2; var c: u32 = 3; var d: u32 = 4;
+    for k in 0..36 {
+        let t = d +% (a ^ (b & c) ^ ((a ^ 0xffffffff) & d) ^ (b & a)) +% u[k] +% u[k + 1] +% 5;
+        d = c; c = b; b = a; a = t;
+    }
+    show(u64(a)); show(u64(b)); show(u64(c)); show(u64(d));
+}
+// The element is read before it is overwritten, although its only use comes later.
+fn old_value(v: &mut [u32; 40]) -> u32 {
+    for k in 0..39 { let x = v[k]; v[k] = 9; v[k + 1] = v[k + 1] +% x; }
+    return v[39];
+}
+fn compare(u: &[u32; 40], i: &[i32; 40], w: &[u64; 40]) effects io, alloc {
+    var a: i64 = 0; var b: i64 = 0; var c: i64 = 0; var d: i64 = 0;
+    for k in 0..39 { if u[k] < u[k + 1] { a = a *% 3 +% k; } }
+    for k in 0..39 { if i[k] < i[k + 1] { b = b *% 3 +% k; } }
+    for k in 0..39 { if w[k] >= w[k + 1] { c = c *% 3 +% k; } }
+    for k in 0..39 { if i64(i[k]) < i64(u[k + 1]) { d = d *% 3 +% k; } }
+    show(u64%(a)); show(u64%(b)); show(u64%(c)); show(u64%(d));
+}
+fn complement(b: &[u8; 40], u: &[u32; 40], w: &[u64; 40]) effects io, alloc {
+    var h: u64 = 0;
+    for k in 0..38 {
+        h = h *% 31 +% u64((b[k] ^ 255) & b[k + 1]) +% u64((u[k] ^ 255) & u[k + 1]) +% ((w[k] ^ 0xffffffff) & w[k + 1]) +% ((w[k] ^ 18446744073709551615) & w[k + 2]);
+    }
+    show(h);
+}
+fn widths(u: &[u32; 40], i: &[i32; 40]) effects io, alloc {
+    var h: u64 = 0;
+    for k in 0..39 { let x = i64(i[k]); let y = i64(u[k + 1]); h = h *% 31 +% u64%(x | y) +% u64%(x ^ y) +% u64%(x & y); }
+    show(h);
+}
+fn distribute(u: &[u32; 40]) effects io, alloc {
+    var h: u32 = 0;
+    for k in 0..38 { let x = u[k]; let y = u[k + 1]; let z = u[k + 2]; h = h +% ((x & y) | (z & x)) +% ((x & z) +% (y & x)) *% 3 +% ((x ^ 0x7fffffff) & y) +% ((x | y) & (z | x) & (x | 7)) +% ((x +% y) & z); }
+    show(u64(h));
+}
+// The same with the late use inside a chain that is reordered.
+fn old_in_chain(v: &mut [u32; 40], u: &[u32; 40]) -> u32 {
+    var o: u32 = 1;
+    for k in 0..39 { let x = v[k]; v[k] = o; o = (o *% 5 +% u32(k)) ^ x ^ u[k + 1] ^ 77; }
+    return o;
+}
+// The shared operand in each of the four positions.
+fn positions(u: &[u32; 40]) -> u32 {
+    var h: u32 = 1;
+    for k in 0..38 { let x = u[k]; h = h *% 3 +% ((x & u[k + 1]) ^ (x & u[k + 2])); }
+    for k in 0..38 { let x = u[k]; h = h *% 3 +% ((x & u[k + 1]) | (u[k + 2] & x)); }
+    for k in 0..38 { let x = u[k]; h = h *% 3 +% ((u[k + 1] | x) & (x | u[k + 2])); }
+    for k in 0..38 { let x = u[k]; h = h *% 3 +% ((u[k + 1] & x) ^ (u[k + 2] & x)); }
+    // Not for a sum.
+    for k in 0..38 { let x = u[k]; let y = (u[k + 1] & x) +% (u[k + 2] & x); h = (h *% 3) ^ y; }
+    return h;
+}
+// Subtraction is not associative.
+fn subtract(u: &[u32; 40]) -> u32 {
+    var s: u32 = 1;
+    for k in 0..38 { s = (u[k] -% u[k + 1] -% s) -% (u[k + 2] -% (s ^ 5) -% u[k + 1]); }
+    return s;
+}
+// Six comparisons, with NaN and both zeros.
+fn floats(f: &[f64; 8], g: &[f64; 8]) effects io, alloc {
+    var a: i64 = 0; var b: i64 = 0; var c: i64 = 0; var d: i64 = 0; var e: i64 = 0; var h: i64 = 0;
+    for k in 0..8 {
+        if f[k] < g[k] { a = a +% 1; }
+        if f[k] <= g[k] { b = b +% 1; }
+        if f[k] > g[k] { c = c +% 1; }
+        if f[k] >= g[k] { d = d +% 1; }
+        if f[k] == g[k] { e = e +% 1; }
+        if f[k] != g[k] { h = h +% 1; }
+    }
+    show(u64%(a)); show(u64%(b)); show(u64%(c)); show(u64%(d)); show(u64%(e)); show(u64%(h));
+}
+fn show(x: u64) effects io, alloc { print_u64(x); print(_, " "); }
+fn main() -> i32 effects io, alloc {
+    region {
+        let u = alloc [u32; 40]; let i = alloc [i32; 40]; let w = alloc [u64; 40]; let b = alloc [u8; 40]; let f = alloc [f64; 8]; let g = alloc [f64; 8];
+        for z in 0..40 { u[z] = u32%(z *% 2654435761 +% 7); }
+        u[3] = 0; u[4] = 0xffffffff; u[5] = 0x80000000; u[6] = 0x7fffffff;
+        for z in 0..40 { i[z] = i32%(u[z]); w[z] = u64(u[z]) *% 0x9E3779B97F4A7C15; b[z] = u8%(u[z]); }
+        let nan = (f[0] / f[0]);
+        f[0] = 1.0; f[1] = nan; f[2] = -0.0; f[4] = 2.5; f[5] = -1.0; f[6] = nan; f[7] = 3.0;
+        g[0] = 2.0; g[1] = 1.0; g[3] = -0.0; g[4] = nan; g[5] = -1.0; g[6] = nan; g[7] = 2.0;
+        hash(&u); compare(&u, &i, &w); complement(&b, &u, &w); widths(&u, &i); distribute(&u); show(u64(positions(&u))); show(u64(subtract(&u))); floats(&f, &g);
+        let v = alloc [u32; 40]; for z in 0..40 { v[z] = u[z]; }
+        show(u64(old_in_chain(&mut v, &u))); show(u64(old_value(&mut u))); newline();
+    }
+    return 0;
+}

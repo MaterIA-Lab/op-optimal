@@ -14,6 +14,14 @@ Every run records the `host` where it was measured, using one of the ids below a
 - Compilers and flags: as `cloud-xeon-2.1`; rustc 1.100.1, gcc 13.3.0, clang 18.1.3
 - Affinity: the last allowed core (`bench.py` default)
 
+## cloud-xeon-2.6-2c
+
+- CPU: Intel Xeon at 2.60 GHz (family 6, model 106), 2 virtual cores (one thread each), AVX2, BMI2, AVX-512 (not used). Shared cloud machine; frequency not controlled.
+- Memory: 8 GiB. L1d 48 KiB and L2 1.25 MiB per core.
+- Operating system: Ubuntu 24.04 container, Linux 6.18.44
+- Compilers and flags: as `cloud-xeon-2.1`; rustc 1.100.1
+- Affinity: the last allowed core (`bench.py` default)
+
 ## cloud-xeon-2.1
 
 - CPU: Intel Xeon at 2.10 GHz, 4 virtual cores, AVX2, BMI2, AVX-512 (not used). Shared cloud machine: neighbours are unknown and the frequency is not controlled.
