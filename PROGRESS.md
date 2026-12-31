@@ -8,17 +8,17 @@ _Last updated: 2026-12-31._
 
 A review on 31 December found **three memory-safety bugs** in the optimiser: programs the compiler had accepted could write or read outside their arrays. All three are fixed ([details](runs/2026-12-31-vectoriser-soundness/)). The safety claim rests on tests and review, not on a proof of the compiler.
 
-A second review the same day went through the parts nobody had checked. It found three more bugs, none of them in the proofs: one gave wrong results, one crashed programs with more than about 500 parameters, one crashed the compiler ([details](runs/2026-12-31-translation-audit/)). All are fixed. Hours later one of the new tests found a seventh, in a part we had just called clean: an assignment made in both branches of an `if` could be lost ([details](runs/2026-12-31-lost-assignment/)). It is fixed too. An eighth came with the new instruction rules and was in the published compiler for about two hours: some 64-bit results lost their upper half ([details](runs/2026-12-31-constant-type/)). Two independently written test generators, run together, found it.
+A second review the same day went through the parts nobody had checked. It found three more bugs, none of them in the proofs: one gave wrong results, one crashed programs with more than about 500 parameters, one crashed the compiler ([details](runs/2026-12-31-translation-audit/)). All are fixed. Hours later one of the new tests found a seventh, in a part we had just called clean: an assignment made in both branches of an `if` could be lost ([details](runs/2026-12-31-lost-assignment/)). It is fixed too. An eighth came with the new instruction rules and was in the published compiler for about two and a half hours: some 64-bit results lost their upper half ([details](runs/2026-12-31-constant-type/)). Two independently written test generators, run together, found it.
 
 There is a working compiler. It turns Optimal programs into small Linux programs (the image blur is 2.7 KB) without any other tool underneath. On six small tests it is **level on average** with the fastest of gcc, clang and Rust: 1.01× in the latest measurement, on one machine. It is faster on the image blur (1.30×), about equal on following pointers (1.00×) and the sparse product (0.99×), and slower on the prime sieve (0.97×), SHA-256 (0.95×) and the matrix product (0.88×). The goal asks for no test under 0.90×, so it is not met.
 
-**The machine matters.** An earlier version was measured on another processor. There the matrix product was ahead (1.06×), and the sieve (0.89×) and the sparse product (0.88×) were behind. No version has been confirmed on two machines.
+**The machine matters.** An earlier version was measured on another processor. There the matrix product was ahead (1.06×), and the sieve (0.89×) and the sparse product (0.88×) were behind. The current version was measured on that same kind of machine too: 1.00× on average, with the sparse product (0.88×) as the only test under 0.90×. The faster SHA-256 is confirmed on both.
 
 ## What works so far
 
 - **Safety without checks, on these tests.** In all six kernels the compiler proved every array access and every arithmetic operation, so no safety check is left. SHA-256 also gives the official NIST answer for "abc".
 - **Narrow arithmetic.** When the compiler can show that 8 or 16 bits are enough, it handles two or four times as many values per instruction. This took the image blur from 1.10 to 0.50 ms; the best C version takes 0.66 ms ([details](runs/2026-12-31-narrow-lanes/)).
-- **Better instructions.** The compiler now orders long chains of additions and bit operations so that the number that arrives last is used last, and picks shorter instructions. SHA-256 takes 1.02 ms instead of 1.26; gcc takes 0.97. The other tests did not get faster, but five of the six programs are 6 to 7% smaller ([details](runs/2026-12-31-scalar-selection/)).
+- **Better instructions.** The compiler now orders long chains of additions and bit operations so that the number that arrives last is used last, and picks shorter instructions. SHA-256 takes 1.02 ms instead of 1.26; gcc takes 0.97. The other tests did not get faster, but five of the six programs are 6 to 7% smaller ([details](runs/2026-12-31-scalar-selection/)). Dropping filler that turned out to be useless made them another 11% smaller ([details](runs/2026-12-31-code-placement/)).
 - **Using that knowledge.** Loops are vectorised without first testing whether arrays overlap, because the language already rules it out. The matrix product is slightly ahead of gcc, but on the latest machine behind clang and Rust.
 - **Finding our own bugs.** A program generator compares the compiler with a separate, simple interpreter. It found several real bugs on the first day. It could not reach three others, because it only wrote very simple loops; it now writes many more shapes, loops that never end included, and the last 12,000 programs matched.
 - **The compiler checks itself more.** It retraces where every number is kept in the processor, for every program, and writes nothing if one is out of place. A second generator tries to make it prove false statements: it found one real bug, and since the fix none of 556,887 was accepted. We also broke the compiler on purpose in 82 places, and the tests noticed every one. We chose those places ourselves, so that is not a guarantee.
@@ -27,22 +27,24 @@ There is a working compiler. It turns Optimal programs into small Linux programs
 
 - **The matrix product (0.88×), SHA-256 (0.95×) and the prime sieve (0.97×)** are behind the best reference on the latest machine; on the earlier one, the sieve and the sparse product were.
 - **Three ideas for instructions that gave nothing** were removed: one jump per loop turn instead of two, delaying a different copy, and moving each value next to its use ([measurements](runs/2026-12-31-scalar-selection/)).
+- **Aligning loops in memory** does not make our tests faster, although it is common practice. We also found that ours were never aligned, contrary to what we had written ([measurements](runs/2026-12-31-code-placement/)).
 - **"Proved" has limits.** Proofs and the use of registers are re-checked by small independent programs, but the optimisations and the rest of the compiler still have to be trusted.
 - **Missing:** structs, threads, the browser, network, sums in vector form, any system other than Linux on x86-64.
 
 ## What comes next
 
-Repeat the body of short loops several times per turn, which clang and Rust do in the matrix product and which should remove copies in SHA-256. Then repeat the measurements on a second machine, then build the first demo: an image pipeline from one source for both native and browser. See [ROADMAP.md](ROADMAP.md).
+Repeat the body of short loops several times per turn, which clang and Rust do in the matrix product and which should remove copies in SHA-256. Then build the first demo: an image pipeline from one source for both native and browser. See [ROADMAP.md](ROADMAP.md).
 
 ## All experiments
 
 Generated from the run logs by `scripts/build_progress.py`. Newest first.
 
 <!-- RUNS:START -->
-8 runs: 3 promising, 5 diagnostic.
+9 runs: 3 promising, 6 diagnostic.
 
 | Date | Run | Verdict | Result | What we learned |
 |---|---|---|---|---|
+| 2026-12-31 17:00 | [Does it matter where the code is placed in memory?](runs/2026-12-31-code-placement/) | 🔎 diagnostic | same speed (1.001× the previous compiler), programs 11% smaller; SHA-256 1.19× reproduced | Loops were never aligned in memory as we believed, and aligning them for real makes nothing faster. Removing the alignment makes the six test programs 11% smaller at the same speed. A second machine also confirms the faster SHA-256 of the previous run. |
 | 2026-12-31 16:20 | [Wrong 64-bit results after reordering a chain with constants](runs/2026-12-31-constant-type/) | 🔎 diagnostic | 1 bug fixed; 12,000 fuzzed programs with no mismatch afterwards | The compiler merged a few hours earlier could lose the upper half of a 64-bit number when a program mixed 32-bit values and constants with "exclusive or". Two of 12,000 random programs showed it. It is fixed, with a test that fails without the fix. |
 | 2026-12-31 13:30 | [Choosing better instructions, one rule at a time](runs/2026-12-31-scalar-selection/) | 🟡 promising | SHA-256 0.95× (before 0.77×); 1.010× overall (before 0.974×), 0.88× to 1.30× per kernel | Six general rules for choosing and ordering instructions make SHA-256 1.24 times as fast as before (1.26 to 1.02 ms) and five of the six test programs 6 to 7% smaller. SHA-256 is still 5% slower than gcc, and the other five tests did not get faster. Three more rules gave nothing and were removed. |
 | 2026-12-31 10:30 | [Computing in 8 and 16 bits when that is enough](runs/2026-12-31-narrow-lanes/) | 🟡 promising | 1.000× overall (before 0.880×), 0.88× to 1.32× per kernel | The compiler now works out when 8 or 16 bits give identical results and handles two or four times as many values per instruction. Image blur goes from 1.10 to 0.50 ms, and the average over six tests reaches 1.00× the fastest of gcc, clang and Rust, on one machine. Three tests are still slower than the best reference. |

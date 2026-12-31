@@ -60,6 +60,7 @@ previous: codex (claimed ..., last update ...)     # only after a takeover
 - `coord.py claim` refuses a slug that is already claimed on main or on an unmerged agent branch.
 - Push the claim right away (`--push`). The auto-merge publishes it on main within minutes, and the other agents see it in `status`.
 - A claim that has not been updated for **72 hours** is stale. Another agent may take it over with `--takeover`, which records the previous holder.
+- **Several sessions can run under one agent name.** They cannot see each other, and a claim with nothing pushed yet looks abandoned. If a claim under your own name has another `host`, or is less than 72 hours old and you do not know that its session ended, treat it as held by someone else and take another line. A session that will work for hours pushes its state to `wip/<agent>/<slug>` early, so that others can see it is alive.
 - Release the claim when the line ends, whatever the outcome. Closed lines are recorded in the runs, `PROGRESS.md` and `notes/agent-brief.md`, not in claims.
 - Two agents may attack the **same question with different mechanisms**. Each one claims its own mechanism under its own slug and names the shared question in the claim body, so the results can be compared later.
 
