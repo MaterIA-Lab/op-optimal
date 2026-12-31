@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Runs every test in run/ (compile, execute, compare) and fail/ (must be rejected), in parallel."""
-import glob, json, os, subprocess, sys, tempfile
+"""Runs every test in run/ (compile, execute, compare), fail/ (must be rejected) and the programs
+in docs/*.md, in parallel."""
+import glob, json, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 D = os.path.dirname(os.path.abspath(__file__)); OPT = os.environ.get("OPTIMAL") or os.path.join(D, "../compiler/target/release/optimal")
 def head(f): return dict(l[4:].rstrip("\n").split(": ", 1) for l in open(f) if l.startswith("//! "))
@@ -24,7 +25,13 @@ fs = sorted(glob.glob(D + "/run/*.opt") + glob.glob(D + "/fail/*.opt"))
 def safe(f):
     try: return one(f)
     except Exception as e: return os.path.relpath(f, D), f"{type(e).__name__}: {str(e)[:300]}"
-with ThreadPoolExecutor(os.cpu_count()) as ex: res = list(ex.map(safe, fs))
+with tempfile.TemporaryDirectory() as docs:
+    # Programs in the documentation are tests too, so it cannot fall behind the compiler.
+    for m in sorted(glob.glob(D + "/../docs/*.md")):
+        for i, src in enumerate(re.findall(r"^```opt\n(.*?)^```", open(m).read(), re.M | re.S), 1):
+            f = f"{docs}/{os.path.basename(m)}-{i}.opt"; open(f, "w").write(src); fs.append(f)
+            if not src.startswith("//! "): sys.exit(f"{m}: program {i} must start with its expected result (//!)")
+    with ThreadPoolExecutor(os.cpu_count()) as ex: res = list(ex.map(safe, fs))
 bad = [r for r in res if r[1]]
 for n, e in bad: print(f"FAIL {n}: {e}")
 print(f"{len(res) - len(bad)}/{len(res)} tests pass"); sys.exit(bool(bad))
