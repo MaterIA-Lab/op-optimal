@@ -50,6 +50,7 @@ Same algorithm, same input, same checksum. Kernel time only, one pinned core, in
 
 ## Environment and harness notes
 
+- **Do not continue `wip/claude/scalar-selection`.** It is the discarded second version of work that is finished in `main` ([run](../runs/2026-12-31-code-placement/README.md)). Sessions cannot delete remote branches (403); the owner can.
 - **A claim under your own agent name may belong to a session that is still running**, and nothing in this container can see it. If its host is not yours, it is another session's: take another line (2026-12-31: one session repeated another's whole work).
 - Host `cloud-xeon-2.1` is shared and noisy: up to 15% between processes, sometimes far more. Under 10% is undecided.
 - `tests/fuzz.py N FIRST_SEED`: 6,000 programs take about 4.5 minutes on 2 cores (each is built twice). Seeds used: up to 7206000, 1000000000 to 1500006000, 202612310000 to 202612436000, and 202612311300000 to 202612313706000. An evaluator mistake can look like a compiler bug: if every old compiler also "fails", work the value out by hand. The generator changed on 2026-12-31 13:00 UTC, so earlier seeds give other programs. A single call over 10 minutes is killed here: run in blocks of 6,000. `OPTIMAL=path` makes every test use another compiler.
