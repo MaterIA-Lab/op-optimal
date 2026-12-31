@@ -29,3 +29,7 @@ results:
     value: 1.04x
     baseline: fastest of gcc 13.3 -O3, clang 18.1 -O3, rustc 1.100 opt-level 3, all x86-64-v3
     link: runs/2026-12-31-unrolling/README.md
+  - metric: the same, keeping values from one loop turn to the next, on the same host; every kernel at 0.95x or more, not confirmed on another host
+    value: 1.065x
+    baseline: fastest of gcc 13.3 -O3, clang 18.1 -O3, rustc 1.100 opt-level 3, all x86-64-v3
+    link: runs/2026-12-31-carried-values/README.md

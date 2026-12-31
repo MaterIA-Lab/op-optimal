@@ -1,0 +1,24 @@
+//! exit: 101
+//! out: 0
+//! err: failed at
+// A value kept for two turns needs the element in between before the loop. Here that element is outside
+// the memory of the program, and the check stops the program before any turn could read it.
+fn strides(n: i64{0..17}, a: &[i64; 16]) -> i64 effects trap {
+    var s: i64 = 0; var i: i64{0..17592186044416} = 0;
+    while i < n {
+        s = s +% a[i];
+        check i + 17592186044416 < 16;
+        s = s +% a[i + 17592186044416];
+        i = i + 8796093022208;
+    }
+    return s;
+}
+fn main() -> i32 effects io, alloc, trap {
+    region {
+        let a = alloc [i64; 16]; let n = alloc [i64{0..17}; 2];
+        n[1] = 10;
+        print_i64(strides(n[0], &a)); newline();
+        print_i64(strides(n[1], &a)); newline();
+    }
+    return 0;
+}

@@ -10,7 +10,9 @@ pub fn run(fns: &mut Vec<Func>, vectorise: bool) {
         for _ in 0..3 { clean(f); split_addr(f); gvn(f); licm(f); }
         clean(f); gvn(f); clean(f);
         // The guards the vectoriser adds are often constant.
-        if vectorise { crate::vec::run(f); clean(f); gvn(f); clean(f); }
+        let mut rest = vec![];
+        if vectorise { rest = crate::vec::run(f); clean(f); gvn(f); clean(f); }
+        crate::carry::run(f, &rest); clean(f);
         crate::chains::run(f); clean(f);
     }
 }
@@ -28,8 +30,8 @@ pub fn rpo(f: &Func) -> Vec<B> {
     out.reverse();
     out
 }
-fn preds(f: &Func, order: &[B]) -> Vec<Vec<B>> { let mut p = vec![vec![]; f.blocks.len()]; for &b in order { for (s, _) in f.blocks[b].term.succ() { p[s].push(b); } } p }
-fn idoms(f: &Func, order: &[B]) -> Vec<B> {
+pub fn preds(f: &Func, order: &[B]) -> Vec<Vec<B>> { let mut p = vec![vec![]; f.blocks.len()]; for &b in order { for (s, _) in f.blocks[b].term.succ() { p[s].push(b); } } p }
+pub fn idoms(f: &Func, order: &[B]) -> Vec<B> {
     let p = preds(f, order);
     let mut num = vec![usize::MAX; f.blocks.len()];
     for (i, &b) in order.iter().enumerate() { num[b] = i; }
@@ -45,9 +47,9 @@ fn idoms(f: &Func, order: &[B]) -> Vec<B> {
         if !ch { return d; }
     }
 }
-fn dominates(d: &[B], a: B, mut b: B) -> bool { loop { if a == b { return true; } if b == 0 { return false; } b = d[b]; } }
+pub fn dominates(d: &[B], a: B, mut b: B) -> bool { loop { if a == b { return true; } if b == 0 { return false; } b = d[b]; } }
 
-fn rewrite(f: &mut Func, sub: &HashMap<V, V>) {
+pub fn rewrite(f: &mut Func, sub: &HashMap<V, V>) {
     if sub.is_empty() { return; }
     let mut m = |mut v: V| { while let Some(&n) = sub.get(&v) { v = n; } v };
     for o in f.ops.iter_mut() { o.map(&mut m); }
@@ -372,6 +374,21 @@ fn terminates(f: &Func, h: B, body: &HashSet<B>) -> bool {
         })
     }))
 }
+/// The block that every way into loop `all[at]` goes through, and that only leads there. Reuses a
+/// unique unconditional predecessor, or adds a block, also to the loops around this one.
+pub fn preheader(f: &mut Func, all: &mut [(B, HashSet<B>)], at: usize) -> B {
+    let (h, body) = all[at].clone();
+    let order = rpo(f);
+    let outs: Vec<B> = preds(f, &order)[h].iter().copied().filter(|q| !body.contains(q)).collect();
+    if outs.len() == 1 && matches!(f.blocks[outs[0]].term, Term::Jmp(..)) { return outs[0]; }
+    let n = f.blocks.len();
+    let ps: Vec<V> = f.blocks[h].params.clone().into_iter().map(|x| { let t = f.ty[x as usize]; f.val(Op::Param, t) }).collect();
+    let depth = f.blocks[h].depth.saturating_sub(1);
+    f.blocks.push(Block { params: ps.clone(), ins: vec![], term: Term::Jmp(h, ps), depth });
+    for q in outs { match &mut f.blocks[q].term { Term::Jmp(t, _) => if *t == h { *t = n }, Term::Br(_, t, _, e, _) => { if *t == h { *t = n } if *e == h { *e = n } } _ => {} } }
+    for (o, s) in all.iter_mut() { if *o != h && s.contains(&h) { s.insert(n); } }
+    n
+}
 /// Moves invariant computations to a preheader. Loads move only when they run on every
 /// iteration and nothing in the loop can write to the same array.
 fn licm(f: &mut Func) {
@@ -380,19 +397,8 @@ fn licm(f: &mut Func) {
         let (h, body) = all[at].clone();
         let order = rpo(f); let p = preds(f, &order); let d = idoms(f, &order);
         if !order.contains(&h) { continue; }
-        let outs: Vec<B> = p[h].iter().copied().filter(|q| !body.contains(q)).collect();
-        if outs.is_empty() { continue; }
-        // Reuse a unique unconditional predecessor, or create a preheader.
-        let pre = if outs.len() == 1 && matches!(f.blocks[outs[0]].term, Term::Jmp(..)) { outs[0] } else {
-            let n = f.blocks.len();
-            let ps: Vec<V> = f.blocks[h].params.clone().into_iter().map(|x| { let t = f.ty[x as usize]; f.val(Op::Param, t) }).collect();
-            let depth = f.blocks[h].depth.saturating_sub(1);
-            f.blocks.push(Block { params: ps.clone(), ins: vec![], term: Term::Jmp(h, ps), depth });
-            for q in outs { match &mut f.blocks[q].term { Term::Jmp(t, _) => if *t == h { *t = n }, Term::Br(_, t, _, e, _) => { if *t == h { *t = n } if *e == h { *e = n } } _ => {} } }
-            // The new block is part of every loop around this one.
-            for (o, s) in &mut all { if *o != h && s.contains(&h) { s.insert(n); } }
-            n
-        };
+        if p[h].iter().all(|q| body.contains(q)) { continue; }
+        let pre = preheader(f, &mut all, at);
         let exiting: Vec<B> = body.iter().copied().filter(|&b| f.blocks[b].term.succ().iter().any(|(s, _)| !body.contains(s))).collect();
         // A load may rely on an earlier check, so it never moves above one that stays behind.
         let mut barrier = false;

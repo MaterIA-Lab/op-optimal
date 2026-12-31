@@ -1,0 +1,20 @@
+//! exit: 101
+//! out: 30
+//! err: failed at
+// What the first turn of a loop needs is loaded before the loop, but never above the check that makes
+// it valid: the element would be far outside the memory of the program.
+fn pairs(from: i64{0..4000000000000000}, a: &[i64; 16]) -> i64 effects trap {
+    var s: i64 = 0;
+    for i in from..from + 4 { check i < 15; s = s +% a[i] *% a[i + 1]; }
+    return s;
+}
+fn main() -> i32 effects io, alloc, trap {
+    region {
+        let a = alloc [i64; 16]; let from = alloc [i64{0..4000000000000000}; 2];
+        for i in 0..16 { a[i] = i; }
+        from[0] = 1; from[1] = 3000000000000000;
+        print_i64(pairs(from[0], &a) -% 10); newline();
+        print_i64(pairs(from[1], &a)); newline();
+    }
+    return 0;
+}

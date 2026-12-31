@@ -93,11 +93,13 @@ Running out of arena memory also stops the program with a trap, with or without 
 
 ## Compiler
 
-`parse → sema (types, obligations, SSA) → opt (inline, value numbering, loop-invariant motion, vectorise, reorder chains) → x64 (registers, check of the registers, encoding) → elf`. It writes machine code and the ELF file itself: no LLVM, C compiler, assembler, linker or libc. Stage 0 is written in Rust with no dependencies.
+`parse → sema (types, obligations, SSA) → opt (inline, value numbering, loop-invariant motion, vectorise, keep carried values, reorder chains) → x64 (registers, check of the registers, encoding) → elf`. It writes machine code and the ELF file itself: no LLVM, C compiler, assembler, linker or libc. Stage 0 is written in Rust with no dependencies.
 
 The target is Linux on x86-64-v3 (AVX2, BMI2).
 
 The vectoriser computes innermost loops in lanes of 8, 16, 32 or 64 bits, the narrowest in which every result is identical to the one the written types give ([how](notes/design/narrow-lanes.md)). This changes speed, never a value. A small vector body is repeated four times between two tests of the counter ([why](notes/design/unrolling.md)).
+
+A value that one turn of a loop loads or stores, and one of the next four turns would load again, stays in a register if nothing else in the loop can write there ([when](notes/design/carried-values.md)).
 
 Chains of `+%`, `&`, `|` or `^` may be computed in another order, because the result is the same in every order. Floating-point operations are never reordered ([how](notes/design/scalar-selection.md)).
 

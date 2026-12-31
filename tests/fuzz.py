@@ -129,6 +129,7 @@ class Gen:
         if s.arr and k < .82:
             q = r.random()
             if r.random() < .15: return s.narrow(ind)
+            if r.random() < .15: return s.recur(ind)
             if r.random() < .2: return s.late(ind) if r.random() < .5 else s.mixer(ind)
             if r.random() < .2: return s.chain(ind)
             if q < .12: return s.fixed(ind)
@@ -509,6 +510,95 @@ class Gen:
                 if acc: second[i] = wrap(f(i), types[1])
             x = 0
             for i in range(N): x = (x * 1000003 + out[i] + second[i] * 31) % (1 << 64)
+            e["out"].append(str(x))
+        return text, g
+    def recur(s, ind):
+        """Loops that load what an earlier turn loaded or stored: several offsets of the same arrays,
+        stores that run always, sometimes or twice, steps other than 1, and ways out half way."""
+        r = s.r; p = "    " * ind; v = s.name(); z = s.name(); h = s.name(); acc = s.name(); N = 68; q = p + "        "
+        fl = r.random() < .25; t = r.choice(["f64", "f32"]) if fl else r.choice(["i32", "i32", "u32", "i64", "u64", "u8", "i16", "i8", "u16"])
+        names = [s.name() for _ in range(3)]; fills = [(r.randrange(1, 1 << 20) | 1, r.randrange(1 << 10)) for _ in names]
+        fill = lambda m, a, k: rnd(rnd(float((k * m + a) % 97 - 40), t) * 0.125, t) if fl else wrap((k * m + a) >> 3, t)
+        def lit():
+            if fl: c = r.choice([0.5, 1.0, -0.25, 2.0, 0.0]); return f"{t}({'-' if c < 0 else ''}{abs(c)!r})", lambda e, c=c: c
+            return s.lit(t)
+        known = []  # values the body can use here
+        def leaf():
+            k = r.random()
+            if known and k < .75: n = r.choice(known[-3:] if r.random() < .5 else known); return n, lambda e, n=n: e[n]
+            if k < .85: return acc, lambda e: e[acc]
+            if k < .92: return (f"{t}({v})", lambda e: float(e[v])) if fl else (f"{t}%({v})", lambda e: wrap(e[v], t))
+            return lit()
+        def value(d):
+            if d == 0 or r.random() < .2: return leaf()
+            (a, f), (b, g) = value(d - 1), value(d - 1); o = r.choice("+-*" if fl else ["+%", "-%", "^", "*%", "&", "|"])
+            if fl: return f"({a} {o} {b})", lambda e: fop(o, f(e), g(e), t)
+            do = {"+%": lambda x, y: x + y, "-%": lambda x, y: x - y, "^": lambda x, y: x ^ y, "*%": lambda x, y: x * y, "&": lambda x, y: x & y, "|": lambda x, y: x | y}[o]
+            # Computed in a wider type, so the value stored is not of the element's type.
+            if t not in ("i64", "u64") and r.random() < .3: return f"{t}%(i64({a}) {o} i64({b}))", lambda e: wrap(do(f(e), g(e)), t)
+            return f"({a} {o} {b})", lambda e: wrap(do(f(e), g(e)), t)
+        def when():
+            if r.random() < .5: m, k = r.randint(2, 4), r.randint(0, 1); return f"{v} % {m} == {k}", lambda e: e[v] % m == k
+            (a, f), (b, g) = leaf(), lit(); return f"{a} < {b}", lambda e: f(e) < g(e)
+        at = lambda o: f"{v} {'-' if o < 0 else '+'} {abs(o)}"
+        hot = r.choice(names); steps = []
+        def load():
+            n, a, o = s.name(), hot if r.random() < .7 else r.choice(names), r.randint(-4, 4); known.append(n)
+            def g(e): e[n] = e[a][e[v] + o]
+            return f"let {n} = {a}[{at(o)}];", g
+        def store(simple=False):
+            a, o = hot if r.random() < .6 else r.choice(names), r.choice([0, 0, 0, 1, 2, -1, -2, 4]); x, f = leaf() if simple else value(r.randint(0, 2))
+            def g(e): e[a][e[v] + o] = f(e)
+            return f"{a}[{at(o)}] = {x};", g
+        for _ in range(r.randint(1, 4)): steps.append(load())
+        for _ in range(r.choice([0, 1, 1, 1, 1, 2, 3])):
+            k = r.random()
+            if k < .65: steps.append(store())
+            elif k < .8:
+                (c, fc), (a, f) = when(), store()
+                steps.append((f"if {c} {{ {a} }}", lambda e, fc=fc, f=f: f(e) if fc(e) else None))
+            elif k < .87:
+                (c, fc), a, o = when(), hot, r.randint(-4, 4); op = "+" if fl else "+%"
+                def some(e, fc=fc, a=a, o=o):
+                    if fc(e): x = e[a][e[v] + o]; e[acc] = fop("+", e[acc], x, t) if fl else wrap(e[acc] + x, t)
+                steps.append((f"if {c} {{ {acc} = {acc} {op} {a}[{at(o)}]; }}", some))
+            elif k < .93:
+                w = s.name(); (a, f), m = store(True), r.randint(1, 3)
+                def inner(e, f=f, m=m):
+                    for _ in range(m): f(e)
+                steps.append((f"for {w} in 0..{m} {{ {a} }}", inner))
+            else: steps.append(load())
+            if r.random() < .3: steps.append(load())
+        if r.random() < .15:
+            c, fc = when()
+            def out(e, fc=fc):
+                if fc(e): raise Brk()
+            steps.insert(r.randint(0, len(steps)) if c.startswith(v) else len(steps), (f"if {c} {{ break; }}", out))
+        x, fx = value(2)
+        def total(e): e[acc] = fx(e)
+        steps.append((f"{acc} = {x};", total))
+        step = r.choice([1, 1, 1, 1, 1, 2, 3, -1]); lo = r.randint(4, 9); hi = r.choice([60, 60, r.randint(0, 60), lo + 1, lo + 2, lo + 3, lo + 4]); j = r.randrange(64); hidden = r.random() < .5
+        # The limit is a constant, or a number only known when the program runs.
+        limit = s.name(); top = lambda e: min(e["knob"][j], 60) if hidden else hi
+        body = "\n".join(q + a for a, _ in steps)
+        if step == 1: loop = f"{p}    for {v} in {lo}..{limit} {{\n{body}\n{p}    }}"
+        elif step > 0: loop = f"{p}    var {v}: i64{{4..64}} = {lo};\n{p}    while {v} < {limit} {{\n{body}\n{q}{v} = {v} + {step};\n{p}    }}"
+        else: loop = f"{p}    var {v}: i64{{3..61}} = max({limit}, 4);\n{p}    while {v} > {lo} {{\n{body}\n{q}{v} = {v} - 1;\n{p}    }}"
+        inits = "".join(f"{p}    let {n} = alloc [{t}; {N}];\n{p}    for {z} in 0..{N} {{ {n}[{z}] = " + (f"{t}(({z} * {m} + {a}) % 97 - 40) * {t}(0.125)" if fl else f"{t}%(({z} * {m} + {a}) >> 3)") + "; }\n" for n, (m, a) in zip(names, fills))
+        look = lambda x: f"select({x} != {x}, 0, bits(f64({x})))" if fl else f"u64%({x})"
+        text = (f"{p}region {{\n{inits}{p}    let {limit}: i64 = {f'min(knob[{j}], 60)' if hidden else hi};\n{p}    var {acc}: {t} = {t}({'1.0' if fl else '1'});\n{loop}\n"
+                f"{p}    var {h}: u64 = {look(acc)};\n{p}    for {z} in 0..{N} {{ " + " ".join(f"{h} = {h} *% 1000003 +% {look(f'{n}[{z}]')};" for n in names) + f" }}\n{p}    print_u64({h}); newline();\n{p}}}")
+        def g(e):
+            e = {**{n: [fill(m, a, k) for k in range(N)] for n, (m, a) in zip(names, fills)}, acc: 1.0 if fl else 1, "knob": e["knob"], "out": e["out"]}
+            for i in range(lo, top(e), step) if step > 0 else range(max(top(e), 4), lo, -1):
+                e[v] = i
+                try:
+                    for _, f in steps: f(e)
+                except Brk: break
+            see = lambda x: (0 if x != x else struct.unpack("Q", struct.pack("d", x))[0]) if fl else x % (1 << 64)
+            x = see(e[acc])
+            for k in range(N):
+                for n in names: x = (x * 1000003 + see(e[n][k])) % (1 << 64)
             e["out"].append(str(x))
         return text, g
     def chain(s, ind):

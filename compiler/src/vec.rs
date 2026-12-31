@@ -13,12 +13,17 @@ use crate::ir::*;
 use crate::opt::{loops, root};
 use std::collections::{HashMap, HashSet};
 
-pub fn run(f: &mut Func) {
+/// Returns the loops that are left with what the vector loops do not do.
+pub fn run(f: &mut Func) -> Vec<B> {
+    let mut rest = vec![];
     for (h, body) in loops(f) {
         if body.len() != 1 { continue; }
+        let Some(lane) = try_loop(f, h, 1) else { continue };
+        rest.push(h);
         // Narrow lanes leave up to 31 iterations over, so what is left is vectorised again.
-        if try_loop(f, h, 1).is_some_and(|lane| lane < 4) { try_loop(f, h, 4); }
+        if lane < 4 { try_loop(f, h, 4); }
     }
+    rest
 }
 
 /// Copies of a small vector body between two tests of the counter, and the largest body, in
