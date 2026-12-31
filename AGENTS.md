@@ -70,10 +70,9 @@ The prompts, skills, MCP servers and models used here are part of the research a
   - One way to write each thing, and one meaning for each symbol. Nothing implicit that changes behaviour or cost.
   - An error says what is wrong, where, what was known and how to fix it, also as JSON.
   - Judge a design by evidence where possible: write the same programs in each candidate and count the mistakes. Record the mistakes you make yourself while writing Optimal.
-- **Beating C and Rust comes first** (owner's rule, 2026-12-31). At least equal them, and beat them where possible.
-  - Start from what already works in C and Rust (data structures, layouts, idioms), then improve on it. Depart from it only for a stated reason.
-  - Use the explicitness an AI can afford: ask for facts a person would not bother to write, and turn each one into better machine code. A fact that neither improves the code nor the safety should not be asked for.
-  - This does not relax any safety rule: a mismatch or an unsafe program still stops all other work.
+- **The objective** (owner, 2026-12-31): use memory and CPU as efficiently as possible, and be robust. Beating C and Rust is how we measure it. Safety is not traded for speed.
+- **Ideas are not rules.** [notes/ideas.md](notes/ideas.md) collects what the owner and the agents suggest, including taking structures from C and Rust. Use, change or drop an idea on evidence, and write down which and why.
+- Ask the programmer for a fact only if it improves the code or the safety.
 - **Name.** The language is Optimal (Optimal Code); files end in `.opt`.
 - **Build and test** (all from the project root, about six minutes in total on two cores):
 
