@@ -112,8 +112,7 @@ fn isx(p: P) -> bool { p.float() }
 fn isv(f: &Func, v: V) -> bool { f.lanes[v as usize] > 1 }
 
 /// 32-bit operation: only the low halves of the operands matter, and the result is zero-extended.
-/// Bitwise operations qualify on unsigned types of up to 32 bits, whose upper bits are all 0.
-fn half(o: BO, t: P) -> bool { matches!(o, BO::Add32 | BO::Sub32 | BO::Mul32) || (matches!(o, BO::And | BO::Or | BO::Xor | BO::AndN) && matches!(t, P::Bool | P::U8 | P::U16 | P::U32)) }
+fn half(o: BO) -> bool { matches!(o, BO::Add32 | BO::Sub32 | BO::Mul32) }
 /// Values that are computed where they are used and never get a register: constants, comparisons
 /// next to their jump, address offsets, and loads that the instruction can read by itself.
 fn folded(f: &Func, order: &[B]) -> Vec<bool> {
@@ -128,7 +127,7 @@ fn folded(f: &Func, order: &[B]) -> Vec<bool> {
             match o {
                 Op::Check(c, _) | Op::Sel(c, ..) if home[*c as usize] == b => good[*c as usize] += 1,
                 Op::Load(_, i) | Op::Store(_, _, i, _) | Op::VLoad(_, i) | Op::VStore(_, _, i, _) => good[*i as usize] += 1,
-                Op::Bin(o, _, k) if half(*o, f.ty[v as usize]) && *o != BO::AndN => low[*k as usize] += 1,
+                Op::Bin(o, _, k) if half(*o) => low[*k as usize] += 1,
                 _ => {}
             }
         }
@@ -157,9 +156,9 @@ fn memory_operand(f: &Func, fold: &[bool], v: V, is: impl Fn(V) -> bool) -> Opti
         Op::Bin(BO::FAdd | BO::FSub | BO::FMul | BO::FDiv | BO::FMin | BO::FMax, _, b) => is(b).then_some(b),
         Op::Bin(BO::Ror32, a, _) => (is(a) && size(a) == 4).then_some(a),
         Op::Bin(o @ (BO::Add | BO::Sub | BO::Mul | BO::And | BO::Or | BO::Xor | BO::AndN | BO::Add32 | BO::Sub32 | BO::Mul32), a, b) => {
-            let h = half(o, ty(v));
+            let h = half(o);
             // The upper half of a narrower or signed element is not in memory.
-            let fits = |x: V| is(x) && if h { size(x) == 4 && (matches!(o, BO::Add32 | BO::Sub32 | BO::Mul32) || ty(x) == P::U32) } else { size(x) == 8 };
+            let fits = |x: V| is(x) && size(x) == if h { 4 } else { 8 };
             if konst(b).is_some() { return (matches!(o, BO::Mul | BO::Mul32) && fits(a)).then_some(a); }
             if fits(b) { Some(b) } else { (!matches!(o, BO::Sub | BO::Sub32 | BO::AndN) && fits(a)).then_some(a) }
         }
@@ -227,15 +226,7 @@ fn layout(f: &Func) -> Vec<B> {
     }).collect();
     keyed.sort();
     // Entry first by construction; a split back edge belongs to its loop already.
-    let mut out: Vec<B> = keyed.into_iter().map(|(_, b)| b).collect();
-    // A block that only goes back to the head of its loop is placed just above it and falls into
-    // it, so each turn takes one jump. Entering the loop then takes one more.
-    for (h, body) in &ls {
-        let Some(from) = out.iter().rposition(|b| b != h && body.contains(b) && matches!(f.blocks[*b].term, Term::Jmp(t, _) if t == *h)) else { continue };
-        let to = out.iter().position(|b| b == h).unwrap();
-        if to > 0 && from > to { let b = out.remove(from); out.insert(to, b); }
-    }
-    out
+    keyed.into_iter().map(|(_, b)| b).collect()
 }
 
 struct Bits { w: usize, d: Vec<u64> }
@@ -493,9 +484,8 @@ impl Ctx<'_> {
             BO::Ror32 => { let k = self.imm(b).unwrap(); let m = self.rmo(a, RAX); self.a.vex(3, 3, false, false, 0xF0, d, 0, m); self.a.b(&[k as u8]); }
             BO::Shl32 => { let k = self.imm(b).unwrap(); self.mv(L::R(d), self.l(a)); self.a.op(&[], false, &[0xC1], 4, M::Reg(d), false, 1); self.a.b(&[k as u8]); }
             BO::AndN => {
-                let w = !half(o, self.f.ty[v as usize]);
-                let (x, m) = if self.fold_load(b) && !matches!(self.l(a), L::R(_)) { let m = self.load_at(b); self.a.op(&[], w, &[0x8B], RDX, m, false, 0); (self.reg(a, RAX), M::Reg(RDX)) } else { (self.reg(a, RAX), self.rmo(b, RDX)) };
-                self.a.vex(0, 2, w, false, 0xF2, d, x, m);
+                let (x, m) = if self.fold_load(b) && !matches!(self.l(a), L::R(_)) { let m = self.load_at(b); self.a.rm(&[0x8B], RDX, m); (self.reg(a, RAX), M::Reg(RDX)) } else { (self.reg(a, RAX), self.rmo(b, RDX)) };
+                self.a.vex(0, 2, true, false, 0xF2, d, x, m);
             }
             BO::Mul32 if self.imm(b).is_some() => { let k = self.imm(b).unwrap(); let m = self.rmo(a, RAX); self.a.op(&[], false, &[0x69], d, m, false, 4); self.a.i32(k); }
             BO::Mul if self.imm(b).is_some() => { let k = self.imm(b).unwrap(); let m = self.rmo(a, RAX);
@@ -503,7 +493,7 @@ impl Ctx<'_> {
             _ => {
                 let (mut a, mut b) = (a, b);
                 let com = !matches!(o, BO::Sub | BO::Sub32);
-                let w = !half(o, self.f.ty[v as usize]);
+                let w = !half(o);
                 if com && (self.l(b) == L::R(d) || self.fold_load(a)) { std::mem::swap(&mut a, &mut b); }
                 let opc: &[u8] = match o { BO::Add | BO::Add32 => &[0x03], BO::Or => &[0x0B], BO::And => &[0x23], BO::Sub | BO::Sub32 => &[0x2B], BO::Xor => &[0x33], BO::Mul | BO::Mul32 => &[0x0F, 0xAF], _ => unreachable!() };
                 if self.fold_load(b) {
@@ -769,11 +759,10 @@ fn body(f: &Func, order: &[B], (loc, fold, frame, saved): (&[L], &[bool], i32, &
     let empty: Vec<Option<B>> = f.blocks.iter().map(|b| match &b.term { Term::Jmp(t, a) if b.ins.iter().all(|v| c.fold[*v as usize]) && f.blocks[*t].params.iter().zip(a).all(|(p, v)| c.loc[*p as usize] == c.l(*v)) => Some(*t), _ => None }).collect();
     let target = |mut b: B| { let mut n = 0; while let Some(t) = empty[b] { b = t; n += 1; if n > 100 { break; } } b };
     let real: Vec<B> = order.iter().copied().filter(|b| empty[*b].is_none() || target(*b) == *b || *b == order[0]).collect();
-    // The first block of each loop that is really emitted is aligned.
-    let tops: HashSet<B> = crate::opt::loops(f).iter().filter_map(|(_, s)| real.iter().copied().find(|b| s.contains(b))).collect();
+    let heads: HashSet<B> = crate::opt::loops(f).iter().map(|l| l.0).collect();
     for (k, &b) in real.iter().enumerate() {
         let next = real.get(k + 1).copied();
-        if tops.contains(&b) { const N: [&[u8]; 8] = [&[0x90], &[0x66, 0x90], &[0x0F, 0x1F, 0], &[0x0F, 0x1F, 0x40, 0], &[0x0F, 0x1F, 0x44, 0, 0], &[0x66, 0x0F, 0x1F, 0x44, 0, 0], &[0x0F, 0x1F, 0x80, 0, 0, 0, 0], &[0x0F, 0x1F, 0x84, 0, 0, 0, 0, 0]];
+        if heads.contains(&b) { const N: [&[u8]; 8] = [&[0x90], &[0x66, 0x90], &[0x0F, 0x1F, 0], &[0x0F, 0x1F, 0x40, 0], &[0x0F, 0x1F, 0x44, 0, 0], &[0x66, 0x0F, 0x1F, 0x44, 0, 0], &[0x0F, 0x1F, 0x80, 0, 0, 0, 0], &[0x0F, 0x1F, 0x84, 0, 0, 0, 0, 0]];
             loop { let r = (32 - c.a.code.len() % 32) % 32; if r == 0 { break; } c.a.b(N[r.min(8) - 1]); } }
         c.a.bind(c.bl[b]);
         for &v in &f.blocks[b].ins { c.ins(v); }
