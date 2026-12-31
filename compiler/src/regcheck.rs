@@ -6,6 +6,10 @@
 //! allocator gave it. It uses no liveness and no interference, so it cannot repeat a mistake made
 //! there; even the search for hidden operands is written twice on purpose. It also rejects a value that some path leaves undefined, whichever pass caused it.
 //!
+//! An instruction may read memory itself instead of a register that was loaded earlier. The load
+//! then happens later than written, so the check also requires that no store to the same array,
+//! call or runtime operation stands between the two places, and that both are in one block.
+//!
 //! Not covered: that each instruction is encoded correctly and reads its operands before it
 //! overwrites them. `--stress-alloc` and the fuzzer look for that.
 use crate::ir::*;
@@ -31,6 +35,33 @@ fn sources(f: &Func, fold: &[bool], v: V) -> Vec<V> {
     let (mut out, mut todo) = (vec![], vec![v]);
     while let Some(x) = todo.pop() { if fold[x as usize] { todo.extend(f.ops[x as usize].uses()); } else { out.push(x); } }
     out
+}
+
+/// The array an address belongs to. Two different ones never overlap (SPEC, "Memory").
+fn array(f: &Func, mut p: V) -> V { while let Op::PtrAdd(b, ..) = &f.ops[p as usize] { p = *b; } p }
+
+/// Every load that is done where its value is used must still find the memory it was written for.
+fn delayed_loads(f: &Func, order: &[B], fold: &[bool]) -> Result<(), String> {
+    for &b in order {
+        // The delayed loads whose memory is unchanged so far, with their arrays.
+        let mut valid: Vec<(V, V)> = vec![];
+        let ask = |valid: &[(V, V)], us: Vec<V>, who: &str| -> Result<(), String> {
+            let mut todo = us;
+            while let Some(x) = todo.pop() { if fold[x as usize] {
+                if matches!(f.ops[x as usize], Op::Load(..) | Op::VLoad(..)) && !valid.iter().any(|l| l.0 == x) { return Err(format!("{who} reads v{x} from memory that may have changed")); }
+                todo.extend(f.ops[x as usize].uses());
+            } }
+            Ok(())
+        };
+        for &v in &f.blocks[b].ins {
+            let o = &f.ops[v as usize];
+            if fold[v as usize] { if let Op::Load(p, _) | Op::VLoad(p, _) = o { valid.push((v, array(f, *p))); } continue; }
+            ask(&valid, o.uses(), &format!("v{v}"))?;
+            match o { Op::Store(_, p, ..) | Op::VStore(_, p, ..) => { let r = array(f, *p); valid.retain(|l| l.1 != r); } Op::Call(..) | Op::Rt(..) => valid.clear(), _ => {} }
+        }
+        ask(&valid, f.blocks[b].term.uses(), &format!("the end of b{b}"))?;
+    }
+    Ok(())
 }
 
 pub fn check(f: &Func, order: &[B], a: &Allocation) -> Result<(), String> {
@@ -71,6 +102,7 @@ pub fn check(f: &Func, order: &[B], a: &Allocation) -> Result<(), String> {
         if strict { for u in f.blocks[b].term.uses() { read(st, u, &format!("the end of b{b}"))?; } }
         Ok(())
     };
+    delayed_loads(f, order, a.fold)?;
     let n = SLOTS + (a.frame.max(0) as usize).div_ceil(8);
     let mut entry: Vec<Option<Vec<V>>> = vec![None; f.blocks.len()];
     let mut start = vec![NOTHING; n];

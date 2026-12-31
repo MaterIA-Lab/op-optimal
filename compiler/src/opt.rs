@@ -10,6 +10,7 @@ pub fn run(fns: &mut Vec<Func>, vectorise: bool) {
         for _ in 0..3 { clean(f); split_addr(f); gvn(f); licm(f); }
         clean(f); gvn(f); clean(f);
         if vectorise { crate::vec::run(f); clean(f); }
+        crate::select::run(f);
     }
 }
 
@@ -53,7 +54,7 @@ fn rewrite(f: &mut Func, sub: &HashMap<V, V>) {
 }
 
 /// CFG cleanup and dead code elimination, to a fixed point.
-fn clean(f: &mut Func) {
+pub fn clean(f: &mut Func) {
     loop {
         let mut ch = false;
         for b in 0..f.blocks.len() { if let Term::Br(c, t, ta, e, ea) = &f.blocks[b].term {
@@ -166,7 +167,7 @@ fn inline(fns: &mut Vec<Func>) {
     if !keep.is_empty() { for i in 0..n { if !keep.contains(&i) { fns[i].blocks = vec![Block { term: Term::Dead, ..Default::default() }]; } } }
 }
 
-fn ci(f: &Func, v: V) -> Option<i64> { if let Op::CI(c) = f.ops[v as usize] { Some(c) } else { None } }
+pub fn ci(f: &Func, v: V) -> Option<i64> { if let Op::CI(c) = f.ops[v as usize] { Some(c) } else { None } }
 /// `base[i + inv]` becomes `(base + inv)[i]`, so the addition leaves the loop.
 fn split_addr(f: &mut Func) {
     let order = rpo(f);
@@ -207,7 +208,7 @@ pub fn fold_bin(o: BO, a: i64, b: i64) -> Option<i64> {
         BO::Add => a.wrapping_add(b), BO::Sub => a.wrapping_sub(b), BO::Mul => a.wrapping_mul(b), BO::MulHU => ((x as u128 * y as u128) >> 64) as i64,
         BO::DivS => { if b == 0 || (a == i64::MIN && b == -1) { return None; } a / b } BO::RemS => { if b == 0 || b == -1 { return None; } a % b }
         BO::DivU => { if b == 0 { return None; } (x / y) as i64 } BO::RemU => { if b == 0 { return None; } (x % y) as i64 }
-        BO::And => a & b, BO::Or => a | b, BO::Xor => a ^ b,
+        BO::And => a & b, BO::AndN => !a & b, BO::Or => a | b, BO::Xor => a ^ b,
         BO::Shl => a.wrapping_shl(b as u32), BO::Shr => x.wrapping_shr(b as u32) as i64, BO::Sar => a.wrapping_shr(b as u32),
         BO::Add32 => a.wrapping_add(b) as u32 as i64, BO::Sub32 => a.wrapping_sub(b) as u32 as i64, BO::Mul32 => a.wrapping_mul(b) as u32 as i64,
         BO::Shl32 => (x as u32).wrapping_shl(b as u32) as i64, BO::Ror32 => (x as u32).rotate_right(b as u32 & 31) as i64,

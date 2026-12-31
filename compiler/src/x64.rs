@@ -25,6 +25,8 @@ pub struct Asm {
     pub code: Vec<u8>, pool: Vec<u64>, pool_ix: HashMap<u64, usize>,
     pool_fix: Vec<(usize, usize)>, labels: Vec<Option<usize>>, fix: Vec<(usize, usize)>,
     str_fix: Vec<(usize, usize)>,
+    /// Jumps inside the current function, numbered in order: all short except those in `far`.
+    local: bool, jumps: usize, far: HashSet<usize>, near: Vec<(usize, usize, usize)>,
 }
 impl Asm {
     fn b(&mut self, x: &[u8]) { self.code.extend_from_slice(x); }
@@ -32,8 +34,20 @@ impl Asm {
     fn label(&mut self) -> usize { self.labels.push(None); self.labels.len() - 1 }
     fn bind(&mut self, l: usize) { self.labels[l] = Some(self.code.len()); }
     fn rel(&mut self, l: usize) { self.fix.push((self.code.len(), l)); self.i32(0); }
-    fn jmp(&mut self, l: usize) { self.b(&[0xE9]); self.rel(l); }
-    fn jcc(&mut self, c: u8, l: usize) { self.b(&[0x0F, 0x80 | c]); self.rel(l); }
+    fn jump(&mut self, short: u8, long: &[u8], l: usize) {
+        self.jumps += 1;
+        if self.local && !self.far.contains(&self.jumps) { self.b(&[short]); self.near.push((self.code.len(), l, self.jumps)); self.b(&[0]); } else { self.b(long); self.rel(l); }
+    }
+    fn jmp(&mut self, l: usize) { self.jump(0xEB, &[0xE9], l); }
+    fn jcc(&mut self, c: u8, l: usize) { self.jump(0x70 | c, &[0x0F, 0x80 | c], l); }
+    /// Writes the distances of the short jumps, or adds those that do not reach to `far`.
+    fn reach(&mut self) -> bool {
+        let n = self.far.len();
+        for (at, l, i) in std::mem::take(&mut self.near) {
+            match i8::try_from(self.labels[l].unwrap() as i64 - (at as i64 + 1)) { Ok(d) => self.code[at] = d as u8, Err(_) => { self.far.insert(i); } }
+        }
+        self.far.len() == n
+    }
     fn pool(&mut self, v: u64) -> usize { let p = &mut self.pool; *self.pool_ix.entry(v).or_insert_with(|| { p.push(v); p.len() - 1 }) }
     /// ModRM, SIB and displacement. `tail` = immediate bytes after it (for rip-relative operands).
     fn modrm(&mut self, reg: u8, m: M, tail: i32) {
@@ -61,10 +75,13 @@ impl Asm {
         if rex != 0x40 || (byte && (reg >= 4 || matches!(m, M::Reg(r) if r >= 4))) { self.b(&[rex]); }
         self.b(opc); self.modrm(reg, m, tail);
     }
+    /// rsp += n (e = 0) or rsp -= n (e = 5)
+    fn rsp(&mut self, e: u8, n: i32) { if n < 128 { self.rm(&[0x83], e, M::Reg(RSP)); self.b(&[n as u8]); } else { self.rm(&[0x81], e, M::Reg(RSP)); self.i32(n); } }
     fn rm(&mut self, opc: &[u8], reg: u8, m: M) { self.op(&[], true, opc, reg, m, false, 0); }
     /// VEX-encoded: pp = 0:none 1:66 2:F3 3:F2, mm = 1:0F 2:0F38 3:0F3A
     fn vex(&mut self, pp: u8, mm: u8, w: bool, l: bool, opc: u8, reg: u8, v: u8, m: M) {
         let (x, b) = Self::xb(m);
+        if mm == 1 && !w && x == 0 && b == 0 { self.b(&[0xC5, (!reg >> 3 & 1) << 7 | (!v & 15) << 3 | (l as u8) << 2 | pp, opc]); return self.modrm(reg, m, 0); }
         self.b(&[0xC4, (!reg >> 3 & 1) << 7 | (!x & 1) << 6 | (!b & 1) << 5 | mm, (w as u8) << 7 | (!v & 15) << 3 | (l as u8) << 2 | pp, opc]);
         self.modrm(reg, m, 0);
     }
@@ -75,7 +92,7 @@ impl Asm {
         else { self.b(&[0x48 | r >> 3, 0xB8 | r & 7]); self.b(&v.to_le_bytes()); }
     }
     /// Like mov_imm but leaves the flags alone.
-    fn mov_imm_keep(&mut self, r: u8, v: i64) { if v == 0 { self.rm(&[0xC7], 0, M::Reg(r)); self.i32(0); } else { self.mov_imm(r, v) } }
+    fn mov_imm_keep(&mut self, r: u8, v: i64) { if v == 0 { if r > 7 { self.b(&[0x41]); } self.b(&[0xB8 | r & 7]); self.i32(0); } else { self.mov_imm(r, v) } }
 }
 
 struct Ctx<'a> {
@@ -94,12 +111,16 @@ fn cc(c: CC) -> u8 { match c { CC::Eq => 4, CC::Ne => 5, CC::Lt => 12, CC::Ge =>
 fn isx(p: P) -> bool { p.float() }
 fn isv(f: &Func, v: V) -> bool { f.lanes[v as usize] > 1 }
 
-/// Values that never get a register: they are re-materialised where used.
+/// 32-bit operation: only the low halves of the operands matter, and the result is zero-extended.
+/// Bitwise operations qualify on unsigned types of up to 32 bits, whose upper bits are all 0.
+fn half(o: BO, t: P) -> bool { matches!(o, BO::Add32 | BO::Sub32 | BO::Mul32) || (matches!(o, BO::And | BO::Or | BO::Xor | BO::AndN) && matches!(t, P::Bool | P::U8 | P::U16 | P::U32)) }
+/// Values that are computed where they are used and never get a register: constants, comparisons
+/// next to their jump, address offsets, and loads that the instruction can read by itself.
 fn folded(f: &Func, order: &[B]) -> Vec<bool> {
     let mut fold = vec![false; f.ops.len()];
     let mut home = vec![usize::MAX; f.ops.len()];
     for &b in order { for &v in &f.blocks[b].ins { home[v as usize] = b; } }
-    let (mut uses, mut good) = (vec![0u32; f.ops.len()], vec![0u32; f.ops.len()]);
+    let (mut uses, mut good, mut low) = (vec![0u32; f.ops.len()], vec![0u32; f.ops.len()], vec![0u32; f.ops.len()]);
     for &b in order {
         for &v in &f.blocks[b].ins {
             let o = &f.ops[v as usize];
@@ -107,6 +128,7 @@ fn folded(f: &Func, order: &[B]) -> Vec<bool> {
             match o {
                 Op::Check(c, _) | Op::Sel(c, ..) if home[*c as usize] == b => good[*c as usize] += 1,
                 Op::Load(_, i) | Op::Store(_, _, i, _) | Op::VLoad(_, i) | Op::VStore(_, _, i, _) => good[*i as usize] += 1,
+                Op::Bin(o, _, k) if half(*o, f.ty[v as usize]) && *o != BO::AndN => low[*k as usize] += 1,
                 _ => {}
             }
         }
@@ -115,14 +137,69 @@ fn folded(f: &Func, order: &[B]) -> Vec<bool> {
         if let Term::Br(c, ..) = t { if home[*c as usize] == b { good[*c as usize] += 1; } }
     }
     for &b in order { for &v in &f.blocks[b].ins { let i = v as usize; fold[i] = match &f.ops[i] {
-        Op::CI(c) => i32::try_from(*c).is_ok(), Op::CF(_) => true,
+        // A 32-bit operation takes any 32-bit constant.
+        Op::CI(c) => i32::try_from(*c).is_ok() || (u32::try_from(*c).is_ok() && uses[i] == low[i]), Op::CF(_) => true,
         Op::Cmp(..) => uses[i] == good[i],
         Op::FCmp(c, ..) => !matches!(c, CC::Eq | CC::Ne) && uses[i] == good[i],
         // Address offset: x + small constant, used only as an index.
         Op::Bin(BO::Add, _, k) => uses[i] == good[i] && matches!(f.ops[*k as usize], Op::CI(c) if c.unsigned_abs() < 1 << 24),
         _ => false,
     }; } }
+    for &b in order { fold_loads(f, b, &uses, &mut fold); }
     fold
+}
+/// The operand that instruction `v` can read from memory itself, if `is` says it is a candidate.
+fn memory_operand(f: &Func, fold: &[bool], v: V, is: impl Fn(V) -> bool) -> Option<V> {
+    let ty = |v: V| f.ty[v as usize];
+    let size = |v: V| ty(v).size();
+    let konst = |v: V| match f.ops[v as usize] { Op::CI(c) if fold[v as usize] => Some(c), _ => None };
+    match f.ops[v as usize] {
+        Op::Bin(BO::FAdd | BO::FSub | BO::FMul | BO::FDiv | BO::FMin | BO::FMax, _, b) => is(b).then_some(b),
+        Op::Bin(BO::Ror32, a, _) => (is(a) && size(a) == 4).then_some(a),
+        Op::Bin(o @ (BO::Add | BO::Sub | BO::Mul | BO::And | BO::Or | BO::Xor | BO::AndN | BO::Add32 | BO::Sub32 | BO::Mul32), a, b) => {
+            let h = half(o, ty(v));
+            // The upper half of a narrower or signed element is not in memory.
+            let fits = |x: V| is(x) && if h { size(x) == 4 && (matches!(o, BO::Add32 | BO::Sub32 | BO::Mul32) || ty(x) == P::U32) } else { size(x) == 8 };
+            if konst(b).is_some() { return (matches!(o, BO::Mul | BO::Mul32) && fits(a)).then_some(a); }
+            if fits(b) { Some(b) } else { (!matches!(o, BO::Sub | BO::Sub32 | BO::AndN) && fits(a)).then_some(a) }
+        }
+        Op::VBin(o, a, b) => {
+            let whole = |x: V| is(x) && size(x) == 32 / f.lanes[v as usize] as i64;
+            if whole(b) { Some(b) } else { (matches!(o, BO::Add | BO::Mul | BO::And | BO::Or | BO::Xor | BO::HiU | BO::HiS) && whole(a)).then_some(a) }
+        }
+        // `cond` reads the first operand of < and <= second.
+        Op::FCmp(c, a, b) if fold[v as usize] => { let x = if matches!(c, CC::Lt | CC::Le) { a } else { b }; is(x).then_some(x) }
+        Op::Cmp(_, a, b) => {
+            if let Some(k) = konst(b) { let r = ty(a).range(); return (is(a) && size(a) != 2 && (size(a) == 8 || (r.0 <= k as i128 && k as i128 <= r.1))).then_some(a); }
+            // The type of an exact sum says what it must fit once checked, not that it does.
+            let exact = |x: V, t: P| matches!(f.ops[x as usize], Op::Load(..) | Op::Param | Op::Un(UO::Wrap, _)) && { let (r, s) = (ty(x).range(), t.range()); s.0 <= r.0 && r.1 <= s.1 };
+            [(b, a), (a, b)].into_iter().find(|&(m, x)| is(m) && (size(m) == 8 || (size(m) == 4 && exact(x, ty(m))))).map(|m| m.0)
+        }
+        Op::Check(c, _) | Op::Sel(c, ..) => (is(c) && ty(c) == P::Bool).then_some(c),
+        _ => None,
+    }
+}
+fn fold_loads(f: &Func, b: B, uses: &[u32], fold: &mut [bool]) {
+    let ins = &f.blocks[b].ins;
+    let end = ins.len();
+    let mut user: HashMap<V, usize> = HashMap::new();
+    for (i, &v) in ins.iter().enumerate() { for u in f.ops[v as usize].uses() { user.insert(u, i); } }
+    for u in f.blocks[b].term.uses() { user.insert(u, end); }
+    // For each load, the first later instruction that may change its array.
+    let (mut any, mut stores): (usize, HashMap<V, usize>) = (usize::MAX, HashMap::new());
+    let mut until: HashMap<V, usize> = HashMap::new();
+    for (i, &v) in ins.iter().enumerate().rev() { match f.ops[v as usize] {
+        Op::Store(_, p, ..) | Op::VStore(_, p, ..) => { stores.insert(crate::opt::root(f, p), i); }
+        Op::Call(..) | Op::Rt(..) => any = i,
+        Op::Load(p, _) | Op::VLoad(p, _) if uses[v as usize] == 1 => { until.insert(v, any.min(stores.get(&crate::opt::root(f, p)).copied().unwrap_or(usize::MAX))); }
+        _ => {}
+    } }
+    for (i, &v) in ins.iter().enumerate() {
+        // A comparison next to its jump runs there, once for each jump that uses it.
+        let at = if !matches!(f.ops[v as usize], Op::Cmp(..) | Op::FCmp(..)) || !fold[v as usize] { i } else if uses[v as usize] == 1 { user[&v] } else { continue };
+        if let Some(m) = memory_operand(f, fold, v, |x| until.get(&x).is_some_and(|&u| u > at)) { fold[m as usize] = true; }
+    }
+    if let Term::Br(c, ..) = f.blocks[b].term { if f.ty[c as usize] == P::Bool && matches!(f.ops[c as usize], Op::Load(..)) && until.get(&c).is_some_and(|&u| u > end) { fold[c as usize] = true; } }
 }
 /// Registers read by a value, looking through folded operands.
 fn leaves(f: &Func, fold: &[bool], v: V, out: &mut Vec<V>) { if fold[v as usize] { for u in f.ops[v as usize].uses() { leaves(f, fold, u, out); } } else { out.push(v); } }
@@ -150,7 +227,15 @@ fn layout(f: &Func) -> Vec<B> {
     }).collect();
     keyed.sort();
     // Entry first by construction; a split back edge belongs to its loop already.
-    keyed.into_iter().map(|(_, b)| b).collect()
+    let mut out: Vec<B> = keyed.into_iter().map(|(_, b)| b).collect();
+    // A block that only goes back to the head of its loop is placed just above it and falls into
+    // it, so each turn takes one jump. Entering the loop then takes one more.
+    for (h, body) in &ls {
+        let Some(from) = out.iter().rposition(|b| b != h && body.contains(b) && matches!(f.blocks[*b].term, Term::Jmp(t, _) if t == *h)) else { continue };
+        let to = out.iter().position(|b| b == h).unwrap();
+        if to > 0 && from > to { let b = out.remove(from); out.insert(to, b); }
+    }
+    out
 }
 
 struct Bits { w: usize, d: Vec<u64> }
@@ -275,9 +360,12 @@ impl Ctx<'_> {
     fn imm(&self, v: V) -> Option<i32> { if let L::I(c) = self.l(v) { Some(c as i32) } else { None } }
     /// The value in some register, loading into `tmp` if needed. Keeps flags.
     fn reg(&mut self, v: V, tmp: u8) -> u8 { match self.l(v) { L::R(r) => r, l => { self.mv(L::R(tmp), l); tmp } } }
-    fn rmo(&mut self, v: V, tmp: u8) -> M { match self.l(v) { L::R(r) => M::Reg(r), L::S(s) => M::B(RSP, None, s), l => { self.mv(L::R(tmp), l); M::Reg(tmp) } } }
+    fn rmo(&mut self, v: V, tmp: u8) -> M { match self.l(v) { L::R(r) => M::Reg(r), L::S(s) => M::B(RSP, None, s), _ if self.fold_load(v) => self.load_at(v), l => { self.mv(L::R(tmp), l); M::Reg(tmp) } } }
+    fn fold_load(&self, v: V) -> bool { self.fold[v as usize] && matches!(self.f.ops[v as usize], Op::Load(..) | Op::VLoad(..)) }
+    /// Address of a folded load. May use rax and rdx.
+    fn load_at(&mut self, v: V) -> M { let (Op::Load(b, i) | Op::VLoad(b, i)) = self.f.ops[v as usize] else { unreachable!() }; self.addr(b, i, self.f.ty[v as usize].size()) }
     fn xreg(&mut self, v: V, tmp: u8) -> u8 { match self.l(v) { L::X(r) => r, l => { self.mv(L::X(tmp), l); tmp } } }
-    fn xm(&mut self, v: V) -> M { match self.l(v) { L::X(r) => M::Reg(r), L::S(s) => M::B(RSP, None, s), L::C(c, _) => M::Pool(self.a.pool(c)), _ => unreachable!() } }
+    fn xm(&mut self, v: V) -> M { match self.l(v) { L::X(r) => M::Reg(r), L::S(s) => M::B(RSP, None, s), L::C(c, _) => M::Pool(self.a.pool(c)), _ => self.load_at(v) } }
     fn dst(&self, v: V) -> u8 { match self.loc[v as usize] { L::R(r) => r, _ => RAX } }
     fn xdst(&self, v: V) -> u8 { match self.loc[v as usize] { L::X(r) => r, _ => X15 } }
     fn done(&mut self, v: V, r: u8) { let l = self.loc[v as usize]; if matches!(l, L::S(_)) { self.mv(l, L::R(r)); } }
@@ -335,6 +423,21 @@ impl Ctx<'_> {
     /// Emits a comparison and returns the condition code that means "true".
     fn cond(&mut self, v: V) -> u8 {
         if self.fold[v as usize] { match self.f.ops[v as usize] {
+            Op::Cmp(c, a, b) if self.fold_load(a) || self.fold_load(b) => {
+                let (c, a, b) = if self.fold_load(b) { (c.swap(), b, a) } else { (c, a, b) };
+                // Compare in the width of the element. Both sides fit it, and unsigned elements
+                // order as unsigned numbers there.
+                let t = self.f.ty[a as usize]; let w = t.size() == 8;
+                let c = if w || t.signed() { c } else { match c { CC::Lt => CC::B, CC::Le => CC::Be, CC::Gt => CC::A, CC::Ge => CC::Ae, c => c } };
+                if let Some(k) = self.imm(b) {
+                    let m = self.load_at(a);
+                    if t.size() == 1 { self.a.op(&[], false, &[0x80], 7, m, false, 1); self.a.b(&[k as u8]); }
+                    else if (-128..128).contains(&k) { self.a.op(&[], w, &[0x83], 7, m, false, 1); self.a.b(&[k as u8]); }
+                    else { self.a.op(&[], w, &[0x81], 7, m, false, 4); self.a.i32(k); }
+                } else if let L::R(r) = self.l(b) { let m = self.load_at(a); self.a.op(&[], w, &[0x39], r, m, false, 0); }
+                else { let m = self.load_at(a); self.extend(t, RDX, m); let m = self.rmo(b, RAX); self.a.rm(&[0x3B], RDX, m); }
+                return cc(c);
+            }
             Op::Cmp(c, a, b) => {
                 if let Some(k) = self.imm(b) {
                     let m = self.rmo(a, RAX);
@@ -352,12 +455,13 @@ impl Ctx<'_> {
                 self.a.vex(if s { 0 } else { 1 }, 1, false, false, 0x2E, r, 0, m);
                 return c;
             }
+            Op::Load(..) => { let m = self.load_at(v); self.a.op(&[], false, &[0x80], 7, m, false, 1); self.a.b(&[0]); return 5; }
             _ => {}
         } }
         if let L::I(c) = self.l(v) { self.a.mov_imm(RAX, c); self.a.rm(&[0x85], RAX, M::Reg(RAX)); return 5; }
         let r = self.reg(v, RAX); self.a.op(&[], false, &[0x85], r, M::Reg(r), false, 0); 5
     }
-    fn trap(&mut self, c: u8, id: u32) { let l = self.a.label(); self.traps.push((l, id)); self.a.jcc(c, l); }
+    fn trap(&mut self, c: u8, id: u32) { let l = self.a.label(); self.traps.push((l, id)); self.a.b(&[0x0F, 0x80 | c]); self.a.rel(l); }
 
     fn bin(&mut self, v: V, o: BO, a: V, b: V) {
         if let Some(op) = match o { BO::FAdd => Some(0x58), BO::FSub => Some(0x5C), BO::FMul => Some(0x59), BO::FDiv => Some(0x5E), BO::FMin => Some(0x5D), BO::FMax => Some(0x5F), _ => None } {
@@ -370,7 +474,8 @@ impl Ctx<'_> {
             BO::Shl | BO::Shr | BO::Sar => {
                 if let Some(k) = self.imm(b) {
                     self.mv(L::R(d), self.l(a));
-                    self.a.rm(&[0xC1], match o { BO::Shl => 4, BO::Shr => 5, _ => 7 }, M::Reg(d)); self.a.b(&[k as u8 & 63]);
+                    let w = !(o == BO::Shr && k < 32 && matches!(self.f.ty[v as usize], P::U8 | P::U16 | P::U32));
+                    self.a.op(&[], w, &[0xC1], match o { BO::Shl => 4, BO::Shr => 5, _ => 7 }, M::Reg(d), false, 1); self.a.b(&[k as u8 & 63]);
                 } else {
                     let m = self.rmo(a, RAX); let c = self.reg(b, RDX);
                     self.a.vex(match o { BO::Shl => 1, BO::Shr => 3, _ => 2 }, 2, true, false, 0xF7, d, c, m);
@@ -387,14 +492,28 @@ impl Ctx<'_> {
             }
             BO::Ror32 => { let k = self.imm(b).unwrap(); let m = self.rmo(a, RAX); self.a.vex(3, 3, false, false, 0xF0, d, 0, m); self.a.b(&[k as u8]); }
             BO::Shl32 => { let k = self.imm(b).unwrap(); self.mv(L::R(d), self.l(a)); self.a.op(&[], false, &[0xC1], 4, M::Reg(d), false, 1); self.a.b(&[k as u8]); }
+            BO::AndN => {
+                let w = !half(o, self.f.ty[v as usize]);
+                let (x, m) = if self.fold_load(b) && !matches!(self.l(a), L::R(_)) { let m = self.load_at(b); self.a.op(&[], w, &[0x8B], RDX, m, false, 0); (self.reg(a, RAX), M::Reg(RDX)) } else { (self.reg(a, RAX), self.rmo(b, RDX)) };
+                self.a.vex(0, 2, w, false, 0xF2, d, x, m);
+            }
             BO::Mul32 if self.imm(b).is_some() => { let k = self.imm(b).unwrap(); let m = self.rmo(a, RAX); self.a.op(&[], false, &[0x69], d, m, false, 4); self.a.i32(k); }
             BO::Mul if self.imm(b).is_some() => { let k = self.imm(b).unwrap(); let m = self.rmo(a, RAX);
                 if (-128..128).contains(&k) { self.a.op(&[], true, &[0x6B], d, m, false, 1); self.a.b(&[k as u8]); } else { self.a.op(&[], true, &[0x69], d, m, false, 4); self.a.i32(k); } }
             _ => {
                 let (mut a, mut b) = (a, b);
                 let com = !matches!(o, BO::Sub | BO::Sub32);
-                let w = !matches!(o, BO::Add32 | BO::Sub32 | BO::Mul32);
-                if com && self.l(b) == L::R(d) { std::mem::swap(&mut a, &mut b); }
+                let w = !half(o, self.f.ty[v as usize]);
+                if com && (self.l(b) == L::R(d) || self.fold_load(a)) { std::mem::swap(&mut a, &mut b); }
+                let opc: &[u8] = match o { BO::Add | BO::Add32 => &[0x03], BO::Or => &[0x0B], BO::And => &[0x23], BO::Sub | BO::Sub32 => &[0x2B], BO::Xor => &[0x33], BO::Mul | BO::Mul32 => &[0x0F, 0xAF], _ => unreachable!() };
+                if self.fold_load(b) {
+                    let mut m = self.load_at(b);
+                    let uses = |m: M, r: u8| matches!(m, M::B(b, i, _) if b == r || i.is_some_and(|i| i.0 == r));
+                    // Putting the first operand in place would destroy the address.
+                    if self.l(a) != L::R(d) && uses(m, d) { self.a.op(&[], w, &[0x8B], RDX, m, false, 0); m = M::Reg(RDX); }
+                    self.mv(L::R(d), self.l(a));
+                    self.a.op(&[], w, opc, d, m, false, 0); return self.done(v, d);
+                }
                 if matches!(o, BO::Add | BO::Add32) { if let L::R(ra) = self.l(a) { if ra != d {
                     if let Some(k) = self.imm(b) { self.a.op(&[], w, &[0x8D], d, M::B(ra, None, k), false, 0); return self.done(v, d); }
                     if let L::R(rb) = self.l(b) { self.a.op(&[], w, &[0x8D], d, M::B(ra, Some((rb, 1)), 0), false, 0); return self.done(v, d); }
@@ -406,7 +525,6 @@ impl Ctx<'_> {
                     if (-128..128).contains(&k) { self.a.op(&[], w, &[0x83], e, M::Reg(t), false, 1); self.a.b(&[k as u8]); } else { self.a.op(&[], w, &[0x81], e, M::Reg(t), false, 4); self.a.i32(k); }
                 } else {
                     let m = self.rmo(b, RDX);
-                    let opc: &[u8] = match o { BO::Add | BO::Add32 => &[0x03], BO::Or => &[0x0B], BO::And => &[0x23], BO::Sub | BO::Sub32 => &[0x2B], BO::Xor => &[0x33], BO::Mul | BO::Mul32 => &[0x0F, 0xAF], _ => unreachable!() };
                     self.a.op(&[], w, opc, t, m, false, 0);
                 }
                 self.mv(L::R(d), L::R(t));
@@ -529,7 +647,7 @@ impl Ctx<'_> {
     }
     fn vslot(l: L) -> M { if let L::VS(s) = l { M::B(RSP, None, s) } else { unreachable!() } }
     fn vreg(&mut self, v: V, tmp: u8) -> u8 { match self.loc[v as usize] { L::X(r) => r, l => { self.a.vex(2, 1, false, true, 0x6F, tmp, 0, Self::vslot(l)); tmp } } }
-    fn vrm(&self, v: V) -> M { match self.loc[v as usize] { L::X(r) => M::Reg(r), l => Self::vslot(l) } }
+    fn vrm(&mut self, v: V) -> M { if self.fold_load(v) { return self.load_at(v); } match self.loc[v as usize] { L::X(r) => M::Reg(r), l => Self::vslot(l) } }
     /// Vector instructions. `w` = lane bytes.
     fn vins(&mut self, v: V, o: Op) {
         let t = self.f.ty[v as usize];
@@ -569,6 +687,7 @@ impl Ctx<'_> {
                 else { let r = self.reg(x, RAX); self.a.vex(1, 1, true, false, 0x6E, X14, 0, M::Reg(r)); self.a.vex(1, 2, false, true, match w { 1 => 0x78, 2 => 0x79, 4 => 0x58, _ => 0x59 }, d, 0, M::Reg(X14)); }
             }
             Op::VBin(o, a, b) => {
+                let (a, b) = if self.fold_load(a) { (b, a) } else { (a, b) };
                 let x = self.vreg(a, X14); let m = self.vrm(b);
                 let pd = (w == 8) as u8;
                 let (pp, mm, op) = match o {
@@ -610,7 +729,7 @@ impl Ctx<'_> {
     fn addr_plain(&mut self, b: V, i: V, s: i64) -> M { let r = self.reg(b, RAX); match self.l(i) { L::I(c) if i32::try_from(c * s).is_ok() => M::B(r, None, (c * s) as i32), _ => { let x = self.reg(i, RDX); M::B(r, Some((x, s as u8)), 0) } } }
     fn xreg_mem(&mut self, x: V, _m: &mut M) -> u8 { match self.l(x) { L::X(r) => r, L::C(c, _) if c != 0 => { let p = self.a.pool(c); self.a.vex(2, 1, false, false, 0x7E, X14, 0, M::Pool(p)); X14 } l => { self.mv(L::X(X14), l); X14 } } }
     fn epilogue(&mut self) {
-        if self.frame > 0 { self.a.rm(&[0x81], 0, M::Reg(RSP)); self.a.i32(self.frame); }
+        if self.frame > 0 { self.a.rsp(0, self.frame); }
         for &r in self.saved.clone().iter().rev() { if r > 7 { self.a.b(&[0x41]); } self.a.b(&[0x58 | r & 7]); }
         self.a.b(&[0xC3]);
     }
@@ -625,21 +744,36 @@ fn func(f: &Func, me: usize, fl: &[usize], a: &mut Asm, traps: &mut Vec<(usize, 
     crate::regcheck::check(&f, &order, &crate::regcheck::Allocation { loc: &loc, fold: &fold, frame, saved: &saved }).map_err(|e| format!("register allocation of `{}` is wrong: {e}", f.name))?;
     while a.code.len() % 16 != 0 { a.b(&[0xCC]); }
     a.bind(fl[me]);
-    for &r in &saved { if r > 7 { a.b(&[0x41]); } a.b(&[0x50 | r & 7]); }
-    if frame > 0 { a.rm(&[0x81], 5, M::Reg(RSP)); a.i32(frame); }
+    // Start with every jump short. Each round lengthens those that do not reach; the code only
+    // moves further apart, so a jump once found too short stays so and this ends.
+    let before = (a.code.len(), a.pool_fix.len(), a.fix.len(), a.str_fix.len(), a.labels.len(), traps.len());
+    (a.local, a.jumps) = (true, 0); a.far.clear();
+    loop {
+        body(&f, &order, (&loc, &fold, frame, &saved), fl, a, traps, rt);
+        if a.reach() { break; }
+        a.code.truncate(before.0); a.pool_fix.truncate(before.1); a.fix.truncate(before.2); a.str_fix.truncate(before.3); a.labels.truncate(before.4); traps.truncate(before.5);
+        a.jumps = 0;
+    }
+    a.local = false;
+    Ok(())
+}
+fn body(f: &Func, order: &[B], (loc, fold, frame, saved): (&[L], &[bool], i32, &[u8]), fl: &[usize], a: &mut Asm, traps: &mut Vec<(usize, u32)>, rt: &RtL) {
+    for &r in saved { if r > 7 { a.b(&[0x41]); } a.b(&[0x50 | r & 7]); }
+    if frame > 0 { a.rsp(5, frame); }
     let bl: Vec<usize> = f.blocks.iter().map(|_| a.label()).collect();
-    let mut c = Ctx { f: &f, a, loc, fold, frame, saved, fl, bl, traps, rt };
+    let mut c = Ctx { f, a, loc: loc.to_vec(), fold: fold.to_vec(), frame, saved: saved.to_vec(), fl, bl, traps, rt };
     // Incoming arguments use the caller's view of the convention.
     let inc: Vec<(L, L)> = { let (mut i, mut x, mut g) = (0, 0, 0); f.params.iter().map(|&p| { let s = if isx(f.ty[p as usize]) { x += 1; if x <= 8 { L::X(x as u8 - 1) } else { g += 1; L::G(ARGS + g * 8) } } else { i += 1; if i <= ARG_I.len() { L::R(ARG_I[i - 1]) } else { g += 1; L::G(ARGS + g * 8) } }; (c.loc[p as usize], s) }).collect() };
     c.pmove(inc);
-    let heads: HashSet<B> = crate::opt::loops(&f).iter().map(|l| l.0).collect();
+    // The first block of each loop in the layout is aligned.
+    let tops: HashSet<B> = crate::opt::loops(f).iter().filter_map(|(_, s)| order.iter().copied().find(|b| s.contains(b))).collect();
     // A block that would emit nothing is skipped by jumping straight to its successor.
     let empty: Vec<Option<B>> = f.blocks.iter().map(|b| match &b.term { Term::Jmp(t, a) if b.ins.iter().all(|v| c.fold[*v as usize]) && f.blocks[*t].params.iter().zip(a).all(|(p, v)| c.loc[*p as usize] == c.l(*v)) => Some(*t), _ => None }).collect();
     let target = |mut b: B| { let mut n = 0; while let Some(t) = empty[b] { b = t; n += 1; if n > 100 { break; } } b };
     let real: Vec<B> = order.iter().copied().filter(|b| empty[*b].is_none() || target(*b) == *b || *b == order[0]).collect();
     for (k, &b) in real.iter().enumerate() {
         let next = real.get(k + 1).copied();
-        if heads.contains(&b) { const N: [&[u8]; 8] = [&[0x90], &[0x66, 0x90], &[0x0F, 0x1F, 0], &[0x0F, 0x1F, 0x40, 0], &[0x0F, 0x1F, 0x44, 0, 0], &[0x66, 0x0F, 0x1F, 0x44, 0, 0], &[0x0F, 0x1F, 0x80, 0, 0, 0, 0], &[0x0F, 0x1F, 0x84, 0, 0, 0, 0, 0]];
+        if tops.contains(&b) { const N: [&[u8]; 8] = [&[0x90], &[0x66, 0x90], &[0x0F, 0x1F, 0], &[0x0F, 0x1F, 0x40, 0], &[0x0F, 0x1F, 0x44, 0, 0], &[0x66, 0x0F, 0x1F, 0x44, 0, 0], &[0x0F, 0x1F, 0x80, 0, 0, 0, 0], &[0x0F, 0x1F, 0x84, 0, 0, 0, 0, 0]];
             loop { let r = (32 - c.a.code.len() % 32) % 32; if r == 0 { break; } c.a.b(N[r.min(8) - 1]); } }
         c.a.bind(c.bl[b]);
         for &v in &f.blocks[b].ins { c.ins(v); }
@@ -656,7 +790,6 @@ fn func(f: &Func, me: usize, fl: &[usize], a: &mut Asm, traps: &mut Vec<(usize, 
             _ => c.a.b(&[0x0F, 0x0B]),
         }
     }
-    Ok(())
 }
 
 /// Compiles the module into an executable image. `msgs` holds the text for each trap id.
