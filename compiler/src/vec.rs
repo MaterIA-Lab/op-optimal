@@ -21,6 +21,12 @@ pub fn run(f: &mut Func) {
     }
 }
 
+/// Copies of a small vector body between two tests of the counter, and the largest body, in
+/// instructions without constants, that is copied. Measured (notes/design/unrolling.md): bodies of
+/// up to 13 gain, one of 22 loses, and 8 copies add little to what 4 give.
+const TURNS: i64 = 4;
+const SMALL: usize = 12;
+
 enum Plan { Scalar, Vector }
 
 type Range = (i128, i128);
@@ -138,7 +144,8 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<i64> {
     // Dependences: a stored array may only be read at the very same position.
     for (r, b, o) in &stores { for (r2, b2, o2) in loads.iter().chain(&stores) { if r == r2 && (b != b2 || o != o2) { return None; } } }
 
-    // Build: guard -> preheader -> vector loop -> exit test -> scalar remainder (the old loop).
+    // Build: guard -> preheader -> (unrolled loop ->) vector loop -> exit test -> scalar remainder
+    // (the old loop).
     let d = bl.depth;
     let base = f.blocks.len();
     let (guard, pre, vh, ve, out_edge) = (base, base + 1, base + 2, base + 3, base + 4);
@@ -208,8 +215,22 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<i64> {
     out.extend([k2, ni, vc]);
     let e = mk(f, Op::Param, ty, 1);
     let ec = mk(f, Op::Cmp(CC::Lt, e, bound), P::Bool, 1);
-    f.blocks.push(Block { params: vec![], ins: pins, term: Term::Jmp(vh, vec![g0]), depth: d - 1 });
-    f.blocks.push(Block { params: vec![i], ins: out, term: Term::Br(vc, vh, vec![ni], ve, vec![ni]), depth: d });
+    // A small body gets a loop of TURNS copies in front of the vector loop, if that loop is not
+    // itself a remainder. The loop control and the test are then paid once for all the copies.
+    let body = out[..out.len() - 3].to_vec();
+    let small = body.iter().filter(|&&v| !matches!(f.ops[v as usize], Op::CI(_))).count() <= SMALL;
+    let unrolled = if min == 1 && small {
+        // The guard has established `g0 <= lim`, so the difference is exact read as unsigned, and
+        // `last` cannot wrap where it is used.
+        let left = mk(f, Op::Bin(BO::Sub, lim, g0), ty, 1);
+        let more = mk(f, Op::CI((TURNS - 1) * vf), ty, 1);
+        let last = mk(f, Op::Bin(BO::Sub, lim, more), ty, 1);
+        let enough = mk(f, Op::Cmp(CC::Ae, left, more), P::Bool, 1);
+        pins.extend([left, more, last, enough]);
+        Some((base + 5, last, enough))
+    } else { None };
+    f.blocks.push(Block { params: vec![], ins: pins, term: match unrolled { Some((main, _, enough)) => Term::Br(enough, main, vec![g0], vh, vec![g0]), None => Term::Jmp(vh, vec![g0]) }, depth: d - 1 });
+    f.blocks.push(Block { params: vec![i], ins: out, term: Term::Br(vc, vh, vec![ni], ve, vec![ni]), depth: if unrolled.is_some() { d - 1 } else { d } });
     f.blocks.push(Block { params: vec![e], ins: vec![ec], term: Term::Br(ec, h, vec![e], out_edge, vec![e]), depth: d - 1 });
     // Both ways out meet here, with the counter's final value as a parameter.
     let last = mk(f, Op::Param, ty, 1);
@@ -220,6 +241,26 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<i64> {
     } }
     let ea = ea.iter().map(|a| to_last(*a)).collect();
     f.blocks.push(Block { params: vec![last], ins: vec![], term: Term::Jmp(*exit, ea), depth: d - 1 });
+    if let Some((main, last, _)) = unrolled {
+        let j = mk(f, Op::Param, ty, 1);
+        let mut ins = vec![];
+        let mut at = j;
+        for turn in 1..=TURNS {
+            let mut new: HashMap<V, V> = HashMap::from([(i, at)]);
+            for &v in &body {
+                let (mut o, t, l) = (f.ops[v as usize].clone(), f.ty[v as usize], f.lanes[v as usize]);
+                o.map(&mut |x| *new.get(&x).unwrap_or(&x));
+                let n = mk(f, o, t, l as i64); new.insert(v, n); ins.push(n);
+            }
+            let k = mk(f, Op::CI(turn * vf), ty, 1);
+            at = mk(f, Op::Bin(BO::Add, j, k), ty, 1); ins.extend([k, at]);
+        }
+        let again = mk(f, Op::Cmp(CC::Le, at, last), P::Bool, 1); ins.push(again);
+        // Fewer than TURNS are left: the vector loop does them one by one, if there is any.
+        let one = mk(f, Op::Cmp(CC::Le, at, lim), P::Bool, 1);
+        f.blocks.push(Block { params: vec![j], ins, term: Term::Br(again, main, vec![at], main + 1, vec![]), depth: d });
+        f.blocks.push(Block { params: vec![], ins: vec![one], term: Term::Br(one, vh, vec![at], ve, vec![at]), depth: d - 1 });
+    }
     let Term::Br(_, _, _, e_old, ea_old) = &mut f.blocks[h].term else { unreachable!() };
     (*e_old, *ea_old) = (out_edge, vec![nx]);
     Some(lane)

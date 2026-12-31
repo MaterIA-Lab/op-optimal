@@ -10,7 +10,7 @@ _Last updated: 2026-12-31._
 
 ## Goal in one line
 
-Memory-safe language for agents whose compiler uses proved facts to beat gcc, clang and Rust: at least 1.00× geometric mean on the same algorithms (see [GOAL.md](../GOAL.md)). Now 1.010× [1.003, 1.014] on `cloud-xeon-2.6-2c`, where matmul (0.88×) misses the 0.90× floor. The compiler at 31ca74a scored 1.000× on `cloud-xeon-2.1-2c` (sieve 0.89×, spmv 0.88×) and 0.974× on this host: per-kernel gaps depend on the host. On `cloud-xeon-2.1-2c` the current compiler scores 1.00× [0.97, 1.01] over four code placements: only spmv (0.88×) is under the floor there. No single host meets the goal.
+Memory-safe language for agents whose compiler uses proved facts to beat gcc, clang and Rust: at least 1.00× geometric mean on the same algorithms (see [GOAL.md](../GOAL.md)). Now 1.040× [1.036, 1.047] on `cloud-xeon-2.1-2c` over four code placements, where only spmv (0.88×) misses the 0.90× floor. On `cloud-xeon-2.6-2c` the compiler before unrolling scored 1.010× [1.003, 1.014], with matmul (0.88×) under it; not measured there since. Per-kernel gaps depend on the host. No host meets the goal.
 
 ## State of each line of work
 
@@ -18,10 +18,11 @@ Memory-safe language for agents whose compiler uses proved facts to beat gcc, cl
 |---|---|---|---|
 | Vectoriser (`vec.rs`) | 8/16/32/64-bit lanes from ranges rebuilt in the pass, high multiply, vectorised epilogue; no reductions, gathers, vector division | [narrow lanes](../runs/2026-12-31-narrow-lanes/README.md), [design](design/narrow-lanes.md) | element ranges from range types; division by a constant |
 | Scalar instruction selection (`chains.rs`, `takes_memory` in `x64.rs`) | done and reproduced: SHA-256 1.24× as fast as before on `cloud-xeon-2.6-2c` (0.95× vs gcc), 1.19× on `cloud-xeon-2.1-2c` (0.99× vs gcc) | [selection](../runs/2026-12-31-scalar-selection/README.md), [design](design/scalar-selection.md) | revisit a machine-level IR only if scheduling or ARM64 needs it |
-| Unrolling | not started; matmul 0.88× vs Rust (its and clang's vector loops are unrolled), SHA-256 spends 9 copies per round rotating values | same | **next**: one rule for both, factor = rotation period or a small constant; kill test: matmul and SHA-256 both gain under 5% |
-| Sparse product | 0.99× on `cloud-xeon-2.6-2c`, 0.88× on `cloud-xeon-2.1-2c` | same | only worth it on the second host; one instruction less in the loop did not help |
+| Unrolling of vector loops (`TURNS`, `SMALL` in `vec.rs`) | done: 4 copies of bodies of up to 12 instructions; matmul 1.27× as fast, 1.20× vs gcc on `cloud-xeon-2.1-2c` | [run](../runs/2026-12-31-unrolling/README.md), [design](design/unrolling.md) | measure on `cloud-xeon-2.6-2c` |
+| Unrolling of scalar loops | screened, not adopted: 1.06 to 2.65× at 16 and 37 turns, about 1× on long loops, 0.66 to 0.79× at 3 turns | [data](../runs/2026-12-31-unrolling/scalar-probes.txt); the pass is `discarded_unroll.rs` there | a guard that costs one comparison; copy before `chains.rs` (doubles a long integer sum) |
+| Sparse product | 0.99× on `cloud-xeon-2.6-2c`, 0.88× on `cloud-xeon-2.1-2c`. clang wins by keeping `row[i + 1]` for the next row, not by unrolling | [one difference at a time](../runs/2026-12-31-unrolling/sparse-loop.txt) | **next**: loads carried to the next turn, as a general rule; by hand 0.261 to 0.244–0.250 ms, which would clear the floor there |
 | Reassociable floats `+~ *~` | reserved in the grammar, rejected by sema | SPEC.md | needed before float reductions |
-| Sieve | 0.97× on `cloud-xeon-2.6-2c`, 0.89× on `cloud-xeon-2.1-2c`, vs Rust; code placement alone moves it by up to 8%; alignment does not help; 1 to 3% slower since scalar selection on the second host, cause unknown | [code placement](../runs/2026-12-31-code-placement/README.md) | compare the crossing loop, with `bench/placement.py` |
+| Sieve | 0.97× on `cloud-xeon-2.6-2c`, 0.95× on `cloud-xeon-2.1-2c`, vs Rust; code placement alone moves it by up to 8%; alignment does not help; 1 to 3% slower since scalar selection on the second host, cause unknown | [code placement](../runs/2026-12-31-code-placement/README.md) | compare the crossing loop, with `bench/placement.py` |
 | Structured loop level above SSA | designed, not started; do when reductions or fusion need it | [design](design/loop-level-ir.md) | step 1: define the tree, lower it to today's graph, same binaries |
 | Compiler soundness | loop passes, sema, lane choice and register allocation audited, 8 bugs fixed (the seventh found by CI after the audit, the eighth in new code already in `main`); every register allocation is checked at compile time | [loops](../runs/2026-12-31-vectoriser-soundness/README.md), [rest](../runs/2026-12-31-translation-audit/README.md) | a check for each optimisation, on the loop level |
 | WebAssembly back end | not started | | from the same SSA, before `x64.rs` |
@@ -37,7 +38,9 @@ Memory-safe language for agents whose compiler uses proved facts to beat gcc, cl
 - **Rewriting the C or Rust blur to speed it up** (16-bit sums, row pointers, slices; `-mprefer-vector-width=128`, `-funroll-loops`, `-fno-slp-vectorize`): no gain over 0.655 ms (gcc), 0.95 ms (clang, Rust). Intrinsics not tried.
 - **Aligning loop heads** to 32 or 64 bytes: no kernel but blur (1.3%, at 64) gains, averaged over four placements, and files grow 7 to 23% ([run](../runs/2026-12-31-code-placement/README.md)).
 - **`cmp [memory], constant`** in place of load, test and jump: sieve 2.4% slower at five placements.
-- **Laying the last block of a loop before its first, choosing which copy of a cycle to park, moving values next to their use, weighting spills by constant trip counts:** all under 1% on SHA-256 ([table](../runs/2026-12-31-scalar-selection/README.md)). Unrolling may change the first two.
+- **Laying the last block of a loop before its first, choosing which copy of a cycle to park, moving values next to their use, weighting spills by constant trip counts:** all under 1% on SHA-256 ([table](../runs/2026-12-31-scalar-selection/README.md)).
+- **Removing register copies to gain time.** On `cloud-xeon-2.1-2c` they are free: SHA-256 with 4 rounds per turn has 30 instructions per round instead of 43 and is 4.5% slower ([data](../runs/2026-12-31-unrolling/rotation.txt)). llvm-mca predicted a gain. Copying the body in the source, before value numbering, is worse: shared values live longer and spill.
+- **Copying the sparse product's inner loop 4 or 8 times:** 4% slower, although clang does it ([data](../runs/2026-12-31-unrolling/sparse-loop.txt)).
 - **Treating the counter's increment as private to the loop control** when transforming loops. Value numbering shares it with `a[i + 1]`.
 
 ## Controls and references to beat
@@ -53,8 +56,8 @@ Same algorithm, same input, same checksum. Kernel time only, one pinned core, in
 - **Do not continue `wip/claude/scalar-selection`.** It is the discarded second version of work that is finished in `main` ([run](../runs/2026-12-31-code-placement/README.md)). Sessions cannot delete remote branches (403); the owner can.
 - **A claim under your own agent name may belong to a session that is still running**, and nothing in this container can see it. If its host is not yours, it is another session's: take another line (2026-12-31: one session repeated another's whole work).
 - Host `cloud-xeon-2.1` is shared and noisy: up to 15% between processes, sometimes far more. Under 10% is undecided.
-- `tests/fuzz.py N FIRST_SEED`: 6,000 programs take about 4.5 minutes on 2 cores (each is built twice). Seeds used: up to 7206000, 1000000000 to 1500006000, 202612310000 to 202612436000, and 202612311300000 to 202612313706000. An evaluator mistake can look like a compiler bug: if every old compiler also "fails", work the value out by hand. The generator changed on 2026-12-31 13:00 UTC, so earlier seeds give other programs. A single call over 10 minutes is killed here: run in blocks of 6,000. `OPTIMAL=path` makes every test use another compiler.
-- `tests/prove_fuzz.py N FIRST_SEED`: 20,000 functions take under 2 minutes. Seeds used: 0 to 1060000, 5000000 to 9004000, 70000000 to 70003000, 200000000 to 200020000, 300000000 to 300060000, 400000000 to 410010000, 420000000 to 430010000, 500000000 to 500020000; CI uses run number × 5000. Seeds before 2026-12-31 08:00 do not reproduce (set order).
+- `tests/fuzz.py N FIRST_SEED`: 6,000 programs take about 4.5 minutes on 2 cores (each is built twice). Seeds used: up to 7206000, 1000000000 to 1500006000, 202612310000 to 202612436000, 202612311300000 to 202612313706000, 300000000000 to 300000006000, 310000000000 to 310000006000, and 320000000000 to 320000016000. A loop needs arrays of at least 8 vectors to go round an unrolled loop twice; only the narrow-lane generator has them. An evaluator mistake can look like a compiler bug: if every old compiler also "fails", work the value out by hand. The generator changed on 2026-12-31 at 13:00 and at 20:45 UTC, so earlier seeds give other programs. A single call over 10 minutes is killed here: run in blocks of 6,000. `OPTIMAL=path` makes every test use another compiler.
+- `tests/prove_fuzz.py N FIRST_SEED`: 20,000 functions take under 2 minutes. Seeds used: 0 to 1060000, 5000000 to 9004000, 70000000 to 70003000, 200000000 to 200020000, 300000000 to 300060000, 400000000 to 410010000, 420000000 to 430010000, 500000000 to 500020000, 600000000 to 600010000, 610000000 to 610010000; CI uses run number × 5000. Seeds before 2026-12-31 08:00 do not reproduce (set order).
 - `tests/mutants.py [name] [N]`: about 25 seconds per fault, 25 minutes for all; run it in the background. A broken program may print without end and use up the memory; the kernel then kills it.
 - **One binary per compiler measures luck.** Moving code changes sieve by up to 8% and matmul by up to 9%. For any difference under 10% use `python3 bench/placement.py ROUNDS OUT.json old=CHECKOUT new=.` (four placements, any number of compilers; 25 rounds of three compilers take 5 minutes). It patches how `x64.rs` pads functions: if you change that line, add its new form to `PADS`.
 - A test in `tests/run/` with `//! stress: N` is also built with N random register placements.
@@ -69,7 +72,7 @@ Same algorithm, same input, same checksum. Kernel time only, one pinned core, in
 ## Run ledger
 
 <!-- RUNS:START -->
-9 runs: 3 promising, 6 diagnostic.
+10 runs: 4 promising, 6 diagnostic.
 
 | Run | Date | Verdict | Idea | Result | Baseline | Closes | Opens | Model |
 |---|---|---|---|---|---|---|---|---|
@@ -82,6 +85,7 @@ Same algorithm, same input, same checksum. Kernel time only, one pinned core, in
 | [2026-12-31-scalar-selection](../runs/2026-12-31-scalar-selection/) | 2026-12-31 13:30 | promising | — | SHA-256 0.95× (before 0.77×); 1.010× overall (before 0.974×), 0.88× to 1.30× per kernel | fastest of gcc, clang and Rust per kernel | SHA-256 instruction selection | unrolling by the rotation period; unrolled vector loops; compile time of long expressions | claude-opus-5-6 (configured id; the serving model may differ) |
 | [2026-12-31-constant-type](../runs/2026-12-31-constant-type/) | 2026-12-31 16:20 | diagnostic | — | 1 bug fixed; 12,000 fuzzed programs with no mismatch afterwards | the compiler at 678e681 | — | — | claude-opus-5-6 (configured id; the serving model may differ) |
 | [2026-12-31-code-placement](../runs/2026-12-31-code-placement/) | 2026-12-31 17:00 | diagnostic | — | same speed (1.001× the previous compiler), programs 11% smaller; SHA-256 1.19× reproduced | the compiler at 678e681, and the fastest of gcc, clang and Rust per kernel | loop alignment; sieve loop placement | why sieve lost 1 to 3% with shorter code | claude-opus-5-6 (configured id; the serving model may differ) |
+| [2026-12-31-unrolling](../runs/2026-12-31-unrolling/) | 2026-12-31 21:15 | promising | — | matrix product 1.20× (before 0.95×); 1.040× overall (before 1.000×), 0.88× to 1.28× per kernel | fastest of gcc, clang and Rust per kernel | unrolling by the rotation period; unrolled vector loops | loads carried to the next turn (sparse product); unrolling of scalar loops with a cheap way in | claude-opus-5-6 (configured id; the serving model may differ) |
 
 Summaries, oldest first:
 
@@ -94,4 +98,5 @@ Summaries, oldest first:
 - **2026-12-31-scalar-selection** (promising): Six general rules for choosing and ordering instructions make SHA-256 1.24 times as fast as before (1.26 to 1.02 ms) and five of the six test programs 6 to 7% smaller. SHA-256 is still 5% slower than gcc, and the other five tests did not get faster. Three more rules gave nothing and were removed.
 - **2026-12-31-constant-type** (diagnostic): The compiler merged a few hours earlier could lose the upper half of a 64-bit number when a program mixed 32-bit values and constants with "exclusive or". Two of 12,000 random programs showed it. It is fixed, with a test that fails without the fix.
 - **2026-12-31-code-placement** (diagnostic): Loops were never aligned in memory as we believed, and aligning them for real makes nothing faster. Removing the alignment makes the six test programs 11% smaller at the same speed. A second machine also confirms the faster SHA-256 of the previous run.
+- **2026-12-31-unrolling** (promising): Repeating small vector loops four times between two tests makes the matrix product 1.27 times as fast (3.13 to 2.47 ms) and the average over six tests 1.04× the fastest of gcc, clang and Rust, on one machine. The same idea made SHA-256 4.5% slower and was dropped there, because the copies it removes cost nothing on this processor. The sparse product, at 0.88×, is the only test under the 0.90× floor.
 <!-- RUNS:END -->

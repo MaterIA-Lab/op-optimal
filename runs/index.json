@@ -262,6 +262,39 @@
       "how_es": "Los procesadores leen las instrucciones en bloques, y por eso los compiladores suelen añadir relleno para que los bucles empiecen al principio de un bloque. Medimos cada programa con su código en cuatro lugares distintos de la memoria, con relleno y sin él, para separar una mejora real de la suerte de una posición.",
       "compared_with_es": "El compilador antes y después del cambio anterior, y los mismos algoritmos en C (gcc y clang) y Rust seguro, todo en la misma medición y en una máquina.",
       "faster_where_es": "En una sola máquina compartida de 2 núcleos, con la media de cuatro posiciones. Nada cambió más de un 2 % frente al compilador anterior: producto de matrices 1,012×, SHA-256 0,986×. Frente al mejor de C y Rust: desenfoque de imagen 1,29×, seguir punteros 1,00×, SHA-256 0,99×, criba de primos 0,97×, producto de matrices 0,95× y producto disperso 0,88×."
+    },
+    {
+      "id": "2026-12-31-unrolling",
+      "path": "runs/2026-12-31-unrolling/",
+      "title": "Repeating the body of a loop, and copies that cost nothing",
+      "date": "2026-12-31 21:15",
+      "verdict": "promising",
+      "summary": "Repeating small vector loops four times between two tests makes the matrix product 1.27 times as fast (3.13 to 2.47 ms) and the average over six tests 1.04× the fastest of gcc, clang and Rust, on one machine. The same idea made SHA-256 4.5% slower and was dropped there, because the copies it removes cost nothing on this processor. The sparse product, at 0.88×, is the only test under the 0.90× floor.",
+      "model": "claude-opus-5-6 (configured id; the serving model may differ)",
+      "agent": "claude",
+      "host": "cloud-xeon-2.1-2c",
+      "result": "matrix product 1.20× (before 0.95×); 1.040× overall (before 1.000×), 0.88× to 1.28× per kernel",
+      "baseline": "fastest of gcc, clang and Rust per kernel",
+      "closes": [
+        "unrolling by the rotation period",
+        "unrolled vector loops"
+      ],
+      "opens": [
+        "loads carried to the next turn (sparse product)",
+        "unrolling of scalar loops with a cheap way in"
+      ],
+      "cost": "not captured",
+      "speedup": [
+        0.88,
+        1.28
+      ],
+      "how": "Every turn of a loop pays for counting and for asking whether to go on. If the work of one turn is small, doing four turns between two questions saves most of that. We tried the same on SHA-256 for another reason: after four turns its eight working numbers are back in place, so nothing has to be moved.",
+      "compared_with": "The compiler before this change, and the same algorithms in C (gcc and clang) and safe Rust, fully optimised for the same processor, all in the same measurement with the code at four places in memory. Also 42 small loops of different sizes that are not in the benchmark.",
+      "faster_where": "On one shared 2-core machine. The matrix product went from 0.95× to 1.20× of the best reference, and the other five tests did not change: image blur 1.28×, pointer chasing 1.00×, SHA-256 0.99×, prime sieve 0.95×, sparse product 0.88×. Small loops gain up to 2.3× when the data fits in the fastest memory, nothing when it does not, and very short ones lose up to 8%.",
+      "title_es": "Repetir el cuerpo de un bucle, y copias que no cuestan nada",
+      "how_es": "Cada vuelta de un bucle paga por contar y por preguntar si hay que seguir. Si el trabajo de una vuelta es pequeño, hacer cuatro vueltas entre dos preguntas ahorra casi todo eso. Probamos lo mismo en SHA-256 por otra razón: después de cuatro vueltas sus ocho números de trabajo vuelven a su sitio, así que no hay que mover nada.",
+      "compared_with_es": "El compilador anterior a este cambio, y los mismos algoritmos en C (gcc y clang) y Rust seguro, con optimización completa para el mismo procesador, todo en la misma medición y con el código en cuatro lugares de la memoria. También 42 bucles pequeños de distintos tamaños que no están en las pruebas.",
+      "faster_where_es": "En una sola máquina compartida de 2 núcleos. El producto de matrices pasó de 0,95× a 1,20× de la mejor referencia, y las otras cinco pruebas no cambiaron: desenfoque de imagen 1,28×, seguir punteros 1,00×, SHA-256 0,99×, criba de primos 0,95×, producto disperso 0,88×. Los bucles pequeños ganan hasta 2,3× si los datos caben en la memoria más rápida, nada si no caben, y los muy cortos pierden hasta un 8 %."
     }
   ]
 }

@@ -1,0 +1,7 @@
+# matmul_hidden.opt (mh-*) reads n from memory, m-new is the benchmark. One binary each, 25 rounds, ms.
+./m-new                med 2.4756 min 2.4537 4663103030432890880
+./mh-new               med 2.4759 min 2.4500 4663103030432890880
+./mh-old               med 3.2545 min 3.0620 4663103030432890880
+./gcc:matmul           med 2.9978 min 2.9613 4663103030432890880
+./clang:matmul         med 3.1343 min 3.1085 4663103030432890880
+./rust:matmul          med 3.1691 min 3.0623 4663103030432890880
