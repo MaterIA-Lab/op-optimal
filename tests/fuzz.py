@@ -490,9 +490,9 @@ class Gen:
         data = [list(f[3]) for f in fills]
         arrays = [(names[1], types[1], data[1]), (names[2], types[2], data[2])]
         d, dt = names[0], types[0]; W = r.choice(["i16", "u16", "i32", "i32", "u32", "i64"])
-        ks = []
+        ks, j, now = [], 0, [0]  # `now`: the element of `knob` when the loop runs; `link` may have changed it
         if r.random() < .3:
-            j = r.randrange(64); k = (j * 37 + 11) % 64; ks = [(f"{W}(knob[{j}])", lambda i, k=k: k, (0, 63))]
+            j = r.randrange(64); ks = [(f"{W}(knob[{j}])", lambda i: now[0], (0, 63))]
         a, f, _ = s.narrow_expr(W, v, r.randint(1, 4), arrays, ks)
         if r.random() < .3: a, f = s.high_half(W, v, arrays, a, f)
         lo, hi = r.randrange(0, 40), r.choice([N - 2, N - 2, r.randrange(0, N - 2), 33, 64, 65])
@@ -503,7 +503,7 @@ class Gen:
                 f"{p}    var {h}: u64 = 0;\n{p}    for {z} in 0..{N} {{ {h} = {h} *% 1000003 +% u64%({d}[{z}]) +% u64%({names[1]}[{z}]) *% 31; }}\n"
                 f"{p}    {q}({h})); newline();\n{p}}}")
         def g(e):
-            out, second = list(fills[0][3]), data[1]; second[:] = fills[1][3]
+            out, second = list(fills[0][3]), data[1]; second[:] = fills[1][3]; now[0] = e["knob"][j]
             for i in range(lo, hi):
                 out[i] = wrap(f(i), dt)
                 if acc: second[i] = wrap(f(i), types[1])

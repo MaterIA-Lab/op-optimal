@@ -6,7 +6,7 @@ summary: The compiler merged a few hours earlier could lose the upper half of a 
 model: claude-opus-5-6 (configured id; the serving model may differ)
 agent: claude
 host: none
-result: 1 bug fixed; 6,000 fuzzed programs with no mismatch afterwards
+result: 1 bug fixed; 12,000 fuzzed programs with no mismatch afterwards
 baseline: the compiler at 678e681
 cost: not captured
 how: Two sessions wrote the same optimisation without knowing of each other. Joining the random-program generators of both and running them on the merged compiler produced shapes that neither had tried alone, and two programs printed wrong numbers.
@@ -38,4 +38,6 @@ The brief already listed the trap ("judge constants by value"), from the vectori
 
 **Tests.** `tests/run/constant_type.opt` prints wrong numbers with the old compiler. A fault that puts the mistake back is in `tests/mutants.py`; the first version of the test missed it, because folding the constants hid it, so a chain with one constant was added. The two generators (`late`, `mixer`) and `tests/run/instruction_selection.opt` come from the second version of the optimisation.
 
-**Afterwards:** 6,000 fuzzed programs (seed 202612313400000), each built twice, no mismatch.
+**A false alarm on the way.** The automatic checks rejected the first push of this fix: seed 50025 differed. There the compiler was right, and so was every earlier version. The evaluator in `tests/fuzz.py` took an element of `knob` at its first value although an earlier statement had changed it. The correct number was worked out separately in exact integers. The evaluator now reads the element when the loop runs.
+
+**Afterwards:** 12,000 fuzzed programs (seeds 202612313400000 and, with the corrected evaluator, 202612313500000), each built twice, no mismatch.
