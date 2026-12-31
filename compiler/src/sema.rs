@@ -404,7 +404,9 @@ impl<'a> Cx<'a> {
                     (true, _) => {}
                     (false, true) => { self.env = ea; self.facts.truncate(nf); self.facts.extend(fa); self.enter(ca); }
                     _ => {
-                        let eb = std::mem::replace(&mut self.env, env0);
+                        // Start from what a branch left, not from before the `if`: both may have assigned
+                        // the same new value, and then nothing below notices a difference.
+                        let eb = std::mem::replace(&mut self.env, ea.clone());
                         self.facts.truncate(nf);
                         let cb = self.cur;
                         let j = self.block();
