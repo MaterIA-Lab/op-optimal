@@ -35,10 +35,11 @@ Close the three remaining gaps, repeat the measurements on a second machine, the
 Generated from the run logs by `scripts/build_progress.py`. Newest first.
 
 <!-- RUNS:START -->
-5 runs: 1 promising, 4 diagnostic.
+6 runs: 2 promising, 4 diagnostic.
 
 | Date | Run | Verdict | Result | What we learned |
 |---|---|---|---|---|
+| 2026-12-31 10:30 | [Computing in 8 and 16 bits when that is enough](runs/2026-12-31-narrow-lanes/) | 🟡 promising | 1.000× overall (before 0.880×), 0.88× to 1.32× per kernel | The compiler now works out when 8 or 16 bits give identical results and handles two or four times as many values per instruction. Image blur goes from 1.10 to 0.50 ms, and the average over six tests reaches 1.00× the fastest of gcc, clang and Rust, on one machine. Three tests are still slower than the best reference. |
 | 2026-12-31 08:30 | [An assignment lost after an if, found by the new false-statement test](runs/2026-12-31-lost-assignment/) | 🔎 diagnostic | 1 bug fixed; 0 of 556,887 false statements accepted afterwards | When both branches of an if gave a variable the same new value, the compiler kept the old one, so correct programs printed wrong results. The test that asks for proofs of false statements found it in the automatic checks, hours after we wrote that this part had no wrong fact. It is fixed. |
 | 2026-12-31 01:30 | [Checking the parts of the compiler that nothing proved](runs/2026-12-31-translation-audit/) | 🔎 diagnostic | 3 bugs fixed; 0 of 185,425 false statements accepted; 56 of 56 injected faults caught | An audit found three more compiler bugs, one that printed wrong results, one that crashed programs with over 500 parameters and one that crashed the compiler. All are fixed. The compiler now checks its own use of registers in every program, and two new test tools attack what it believes. None of 185,425 false statements was accepted as proved. |
 | 2026-12-31 00:30 | [Three memory-safety bugs in the optimiser, and a fuzzer that can find them](runs/2026-12-31-vectoriser-soundness/) | 🔎 diagnostic | 3 bugs fixed; 36,000 fuzzed programs with no mismatch afterwards | The compiler accepted programs that wrote or read outside their arrays, or printed wrong values, because of three optimiser bugs. All are fixed with tests, at no measurable speed cost. The earlier claim that the random-program tests matched was true but those tests could not reach these cases. |

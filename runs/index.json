@@ -144,6 +144,38 @@
       "how_es": "El compilador comparaba las dos ramas de un if para ver qué había cambiado. Si las dos hacían el mismo cambio no veía diferencia y volvía al valor anterior al if.",
       "compared_with_es": "El mismo compilador antes del arreglo y un intérprete independiente, escrito en Python, de programas generados al azar.",
       "faster_where_es": "Nada fue más rápido ni más lento. Los seis programas de prueba salen idénticos byte a byte."
+    },
+    {
+      "id": "2026-12-31-narrow-lanes",
+      "path": "runs/2026-12-31-narrow-lanes/",
+      "title": "Computing in 8 and 16 bits when that is enough",
+      "date": "2026-12-31 10:30",
+      "verdict": "promising",
+      "summary": "The compiler now works out when 8 or 16 bits give identical results and handles two or four times as many values per instruction. Image blur goes from 1.10 to 0.50 ms, and the average over six tests reaches 1.00× the fastest of gcc, clang and Rust, on one machine. Three tests are still slower than the best reference.",
+      "model": "claude-sonnet-5-6 (configured id; the serving model may differ)",
+      "agent": "claude",
+      "host": "cloud-xeon-2.1-2c",
+      "result": "1.000× overall (before 0.880×), 0.88× to 1.32× per kernel",
+      "baseline": "fastest of gcc, clang and Rust per kernel",
+      "closes": [
+        "narrow lanes"
+      ],
+      "opens": [
+        "sieve loop placement",
+        "element ranges in the vectoriser"
+      ],
+      "cost": "not captured",
+      "speedup": [
+        0.88,
+        1.32
+      ],
+      "how": "A processor instruction works on 32 bytes at a time, so it handles 8 numbers of 32 bits or 16 numbers of 16 bits. The compiler now looks at where each number comes from, and uses the smaller size when the answer cannot change.",
+      "compared_with": "The same six algorithms in C (gcc and clang) and safe Rust, fully optimised for the same processor and with the same results required, plus the compiler before this change in the same measurement.",
+      "faster_where": "On one shared 2-core machine. Faster on image blur (1.32×, was 0.60×) and matrix product (1.06×). Equal on pointer chasing (1.00×). Slower on SHA-256 (0.91×), prime sieve (0.89×) and sparse product (0.88×). Loops shorter than 16 elements are about 13% slower than before.",
+      "title_es": "Calcular con 8 y 16 bits cuando es suficiente",
+      "how_es": "Una instrucción del procesador trabaja con 32 bytes a la vez, así que maneja 8 números de 32 bits o 16 números de 16 bits. El compilador ahora mira de dónde viene cada número y usa el tamaño pequeño cuando el resultado no puede cambiar.",
+      "compared_with_es": "Los mismos seis algoritmos en C (gcc y clang) y Rust seguro, con optimización completa para el mismo procesador y exigiendo los mismos resultados, además del compilador anterior en la misma medición.",
+      "faster_where_es": "En una sola máquina compartida de 2 núcleos. Más rápido en el desenfoque de imagen (1,32×, antes 0,60×) y en el producto de matrices (1,06×). Igual al seguir punteros (1,00×). Más lento en SHA-256 (0,91×), la criba de primos (0,89×) y el producto disperso (0,88×). Los bucles de menos de 16 elementos son un 13 % más lentos que antes."
     }
   ]
 }

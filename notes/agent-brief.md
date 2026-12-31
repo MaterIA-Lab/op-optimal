@@ -60,7 +60,7 @@ Same algorithm, same input, same checksum. Kernel time only, one pinned core, in
 ## Run ledger
 
 <!-- RUNS:START -->
-5 runs: 1 promising, 4 diagnostic.
+6 runs: 2 promising, 4 diagnostic.
 
 | Run | Date | Verdict | Idea | Result | Baseline | Closes | Opens | Model |
 |---|---|---|---|---|---|---|---|---|
@@ -69,6 +69,7 @@ Same algorithm, same input, same checksum. Kernel time only, one pinned core, in
 | [2026-12-31-vectoriser-soundness](../runs/2026-12-31-vectoriser-soundness/) | 2026-12-31 00:30 | diagnostic | — | 3 bugs fixed; 36,000 fuzzed programs with no mismatch afterwards | the compiler at adae184 | loop guard assumption; live-out values in vector loops; load hoisting over endless loops | structured loop level above SSA; then narrow lanes | claude-sonnet-5-6 (configured id; the serving model may differ) |
 | [2026-12-31-translation-audit](../runs/2026-12-31-translation-audit/) | 2026-12-31 01:30 | diagnostic | — | 3 bugs fixed; 0 of 185,425 false statements accepted; 56 of 56 injected faults caught | the compiler at 28baaae | audit of sema.rs; audit of the register allocator; fuzzing endless loops and arrays of indices | check each optimisation; structured loop level step 1 | claude-sonnet-5-6 (configured id; the serving model may differ) |
 | [2026-12-31-lost-assignment](../runs/2026-12-31-lost-assignment/) | 2026-12-31 08:30 | diagnostic | — | 1 bug fixed; 0 of 556,887 false statements accepted afterwards | the compiler at dfc4e08 | — | — | claude-sonnet-5-6 (configured id; the serving model may differ) |
+| [2026-12-31-narrow-lanes](../runs/2026-12-31-narrow-lanes/) | 2026-12-31 10:30 | promising | — | 1.000× overall (before 0.880×), 0.88× to 1.32× per kernel | fastest of gcc, clang and Rust per kernel | narrow lanes | sieve loop placement; element ranges in the vectoriser | claude-sonnet-5-6 (configured id; the serving model may differ) |
 
 Summaries, oldest first:
 
@@ -77,4 +78,5 @@ Summaries, oldest first:
 - **2026-12-31-vectoriser-soundness** (diagnostic): The compiler accepted programs that wrote or read outside their arrays, or printed wrong values, because of three optimiser bugs. All are fixed with tests, at no measurable speed cost. The earlier claim that the random-program tests matched was true but those tests could not reach these cases.
 - **2026-12-31-translation-audit** (diagnostic): An audit found three more compiler bugs, one that printed wrong results, one that crashed programs with over 500 parameters and one that crashed the compiler. All are fixed. The compiler now checks its own use of registers in every program, and two new test tools attack what it believes. None of 185,425 false statements was accepted as proved.
 - **2026-12-31-lost-assignment** (diagnostic): When both branches of an if gave a variable the same new value, the compiler kept the old one, so correct programs printed wrong results. The test that asks for proofs of false statements found it in the automatic checks, hours after we wrote that this part had no wrong fact. It is fixed.
+- **2026-12-31-narrow-lanes** (promising): The compiler now works out when 8 or 16 bits give identical results and handles two or four times as many values per instruction. Image blur goes from 1.10 to 0.50 ms, and the average over six tests reaches 1.00× the fastest of gcc, clang and Rust, on one machine. Three tests are still slower than the best reference.
 <!-- RUNS:END -->
