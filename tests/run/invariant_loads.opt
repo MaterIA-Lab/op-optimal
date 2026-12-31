@@ -1,4 +1,4 @@
-//! out: 24 0 6 7 13
+//! out: 24 0 6 7 13 72
 // A read whose index does not change may leave the loop only if nothing in the loop writes the
 // array, no call can, and the read happens on every iteration.
 fn beside_store(a: &mut [i64; 8]) -> i64 {
@@ -19,14 +19,19 @@ fn beside_call(a: &mut [i64; 8]) -> i64 {
     return s;
 }
 fn around_call(a: &mut [i64; 8]) -> i64 { let x = a[1]; bump(1, &mut a); return x *% 0 +% a[1] *% 7; }
+// Two indices that are equal, which only the running program knows.
+fn reread(i: i64{0..8}, j: i64{0..8}, a: &mut [i64; 8]) -> i64 { let x = a[i]; a[j] = x +% 5; return a[i] *% 10 +% x; }
 fn main() -> i32 effects io, alloc {
     region {
         let a = alloc [i64; 8]; let b = alloc [i64; 8]; let c = alloc [i64; 8];
+        // Read from memory, so that the compiler cannot decide the branch or compare the indices.
+        let far = alloc [i64{0..}; 1]; let at = alloc [i64{0..8}; 2]; far[0] = 1000000000000; at[0] = 3; at[1] = 3;
         print_i64(beside_store(&mut a)); print(_, " ");
-        print_i64(guarded(_, 1000000000000, &a)); print(_, " ");
+        print_i64(guarded(_, far[0], &a)); print(_, " ");
         print_i64(beside_call(&mut b)); print(_, " ");
         print_i64(around_call(&mut c)); print(_, " ");
-        a[7] = 13; print_i64(a[7]); newline();
+        a[7] = 13; print_i64(a[7]); print(_, " ");
+        b[3] = 2; print_i64(reread(at[0], at[1], &mut b)); newline();
     }
     return 0;
 }

@@ -1,0 +1,85 @@
+//! out: -3327366907203499954 -3160435017650763618 -3827247123133861670 -5344618424551941604 -1937005543075555167 -1858071392367433396 2257268649763860480 -7132876565388156729 4507879265656743660 -8308457229507543234 -3866325254107733262 1437929417685011709 -695952971380536640 -1333919900542533363
+//! stress: 40
+// Values handed from one turn of a loop to a later one. Each function is run for every length from 0
+// to 12, so that the first turns, which take their values from memory, are most of the work.
+fn same(n: i64{0..13}, a: &mut [i64; 32], b: &mut [i64; 32]) -> i64 {
+    var s: i64 = 0; // two arrays store the same value, but start with different ones
+    for i in 0..n { let x = a[i + 1]; let y = b[i + 1]; s = s *% 3 +% x -% y; a[i + 2] = s; b[i + 2] = s; }
+    return s;
+}
+fn far(n: i64{0..13}, a: &mut [i32; 32]) { for i in 0..n { a[i + 4] = a[i] *% 3 +% a[i + 1] ^ a[i + 3]; } }
+fn sometimes(n: i64{0..13}, a: &mut [i32; 32]) { for i in 0..n { let x = a[i]; if x % 3 == 0 { a[i + 1] = x +% 7; } } }
+fn twice(n: i64{0..13}, a: &mut [i32; 32]) { for i in 0..n { let x = a[i + 2]; a[i + 3] = x +% 1; if x % 2 == 0 { a[i + 3] = x *% 5; } } }
+fn earlier(n: i64{0..13}, a: &mut [i32; 32]) { for i in 0..n { a[i + 3] = i32(i); a[i + 16] = a[i + 1]; } }
+fn bytes(n: i64{0..13}, a: &mut [i8; 32], k: i32) -> i64 {
+    var s: i64 = 0;
+    for i in 0..n { let x = i32(a[i]); a[i + 1] = i8%(x *% 7 +% k); s = s *% 31 +% i64(x); }
+    return s;
+}
+fn low_half(n: i64{0..13}, a: &mut [u32; 32], k: i64) -> i64 {
+    var s: i64 = 0;
+    for i in 0..n { let x = i64(a[i]); a[i + 1] = u32%(x *% 65537 +% k); s = s *% 31 +% x; }
+    return s;
+}
+fn by_two(n: i64{0..13}, a: &mut [i32; 32]) {
+    var i: i64{0..15} = 0;
+    while i < n { let x = a[i]; let y = a[i + 1]; a[i + 4] = x +% y *% 3; i = i + 2; }
+}
+fn down(n: i64{0..13}, a: &mut [i32; 32]) {
+    var i: i64{0..14} = n;
+    while i > 0 { a[i + 1] = a[i + 3] *% 3 -% a[i + 2]; i = i - 1; }
+}
+fn skips(n: i64{0..13}, a: &mut [i32; 32]) -> i64 {
+    var s: i64 = 0;
+    for i in 0..n { let x = a[i]; s = s *% 7 +% i64(x); if x % 2 == 0 { continue; } a[i + 1] = x +% 3; if s > 100000 { break; } }
+    return s;
+}
+fn bump(d: i64{0..4}, a: &mut [i32; 32]) { if d > 0 { bump(d - 1, &mut a); } a[d + 2] = a[d + 2] +% 1; }
+fn calls(n: i64{0..13}, a: &mut [i32; 32]) -> i64 {
+    var s: i64 = 0;
+    for i in 0..n { s = s *% 5 +% i64(a[i]) *% i64(a[i + 1]); bump(3, &mut a); }
+    return s;
+}
+fn rows(n: i64{0..13}, a: &[i32; 32], b: &mut [i32; 32]) -> i64 {
+    var s: i64 = 0; // the pair is read in the outer loop; the inner one may run no turns
+    for i in 0..n { let p = i64(a[i]) & 15; let q = i64(a[i + 1]) & 15; for k in p..q { b[k] = b[k] +% 1; s = s *% 3 +% i64(b[k]); } }
+    return s;
+}
+fn maybe(n: i64{0..13}, a: &[i32; 32]) -> i64 {
+    var s: i64 = 0; // the next element is not read on every turn
+    for i in 0..n { let x = i64(a[i]); s = s *% 7 +% x; if x % 3 != 0 { s = s ^ i64(a[i + 1]); } }
+    return s;
+}
+fn widened(n: i64{0..13}, a: &[i32; 32], p: &mut [i64; 32]) -> i64 {
+    var s: i64 = 0; // what is stored was made as an i32
+    for i in 0..n { let x = p[i]; p[i + 1] = i64(a[i] *% 65537); s = s *% 31 +% x; }
+    return s;
+}
+fn sum(a: &[i32; 32]) -> i64 { var h: i64 = 0; for i in 0..32 { h = h *% 1000003 +% i64(a[i]); } return h; }
+fn fill(a: &mut [i32; 32], k: i64{0..100}) { for i in 0..32 { a[i] = i32((i * 37 + k) % 101) - 40; } }
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 32]; let b = alloc [i32; 32]; let p = alloc [i64; 32]; let q = alloc [i64; 32]; let c = alloc [i8; 32]; let u = alloc [u32; 32];
+        let h = alloc [i64; 14];
+        for n in 0..13 {
+            for i in 0..32 { p[i] = i * 11 - 90; q[i] = 50 - i * i; c[i] = i8(i * 5 - 70); u[i] = u32%(i *% 2654435761); }
+            h[0] = h[0] *% 31 +% same(n, &mut p, &mut q) +% p[9] -% q[8];
+            fill(&mut a, n); far(n, &mut a); h[1] = h[1] *% 31 +% sum(&a);
+            fill(&mut a, n); sometimes(n, &mut a); h[2] = h[2] *% 31 +% sum(&a);
+            fill(&mut a, n); twice(n, &mut a); h[3] = h[3] *% 31 +% sum(&a);
+            fill(&mut a, n); earlier(n, &mut a); h[4] = h[4] *% 31 +% sum(&a);
+            h[5] = h[5] *% 31 +% bytes(n, &mut c, 90);
+            h[6] = h[6] *% 31 +% low_half(n, &mut u, 4000000000);
+            fill(&mut a, n); by_two(n, &mut a); h[7] = h[7] *% 31 +% sum(&a);
+            fill(&mut a, n); down(n, &mut a); h[8] = h[8] *% 31 +% sum(&a);
+            fill(&mut a, n); h[9] = h[9] *% 31 +% skips(n, &mut a) +% sum(&a);
+            fill(&mut a, n); h[10] = h[10] *% 31 +% calls(n, &mut a) +% sum(&a);
+            fill(&mut a, n); fill(&mut b, 5); h[11] = h[11] *% 31 +% rows(n, &a, &mut b) +% sum(&b);
+            h[12] = h[12] *% 31 +% maybe(n, &a);
+            h[13] = h[13] *% 31 +% widened(n, &a, &mut p) +% p[n];
+        }
+        for i in 0..14 { print_i64(h[i]); if i < 13 { print(_, " "); } }
+        newline();
+    }
+    return 0;
+}

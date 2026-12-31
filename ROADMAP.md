@@ -5,7 +5,7 @@ Order matters more than dates. Each milestone has an exit test, and the next one
 | # | Milestone | Exit test | State |
 |---|---|---|---|
 | 0 | Core: types with ranges, proofs, regions, native code | Six kernels build with no run-time checks in the kernel; fuzzer finds no mismatch in 5,000 programs | reached 2026-12-30 |
-| 1 | Code quality | Geometric mean at least 1.00× the fastest of gcc, clang and Rust on the kernel set, same algorithm | 1.04× [1.04, 1.05] on `cloud-xeon-2.1-2c`, where spmv (0.88×) is under the 0.90× floor of [GOAL.md](GOAL.md). On `cloud-xeon-2.6-2c`, before unrolling: 1.01× [1.00, 1.01], with matmul (0.88×) under it |
+| 1 | Code quality | Geometric mean at least 1.00× the fastest of gcc, clang and Rust on the kernel set, same algorithm | met on one shared host, not confirmed: 1.065× [1.058, 1.072] on `cloud-xeon-2.1-2c`, with every kernel at 0.95× or more (the floor of [GOAL.md](GOAL.md) is 0.90×). On `cloud-xeon-2.6-2c`, before the last two changes: 1.01× [1.00, 1.01], with matmul (0.88×) under the floor |
 | 2 | **First demo: image pipeline**, native and browser | One source, two targets, identical pixels; the compiler fuses stages and reuses buffers by itself and prints why each step is valid; compared with Halide | next after 1 |
 | 3 | Data and concurrency | Structs, layout chosen by the compiler, parallel loops with proved independence, `effects` with a memory limit | |
 | 4 | CPU renderer | Same image as a reference renderer; rays per second against Embree | |
@@ -25,7 +25,8 @@ Order by the measured gap to the fastest of gcc, clang and Rust (owner's priorit
    - Done: `sema.rs`, the vectoriser and the register allocator audited ([design](notes/design/checking-the-compiler.md)). Every allocation is now checked. Not done: checking each optimisation.
 1. Done (2026-12-31): **narrow lanes** ([design](notes/design/narrow-lanes.md)). Blur went from 0.60× to 1.32× of the fastest reference on one host. Left: ranges from range types, division by a constant in vectors.
 2. Done (2026-12-31): **unrolling of vector loops** ([design](notes/design/unrolling.md)). Matmul went from 0.95× to 1.20× on one host. By the rotation period, for SHA-256: tried and dropped, 4.5% slower. Left: scalar loops, which gain up to 2.65× at 16 to 37 turns and lose a quarter or more at 3.
-3. **Sparse product:** 0.88× against clang on one host, 0.99× on another. Next: **loads carried to the next turn** (`a[i + 1]` of this turn is `a[i]` of the next, if the loop does not write to `a`). By hand it takes 5 to 7% off; copying the inner loop 4 or 8 times makes it slower ([measurements](runs/2026-12-31-unrolling/)).
+3. Done (2026-12-31): **values handed from one turn to a later one** ([design](notes/design/carried-values.md)). Sparse product from 0.89× to 0.96×, SHA-256 from 0.99× to 1.04×.
+   **Confirm milestone 1** on `cloud-xeon-2.6-2c` or another host with `bench/placement.py`, and on a dedicated machine.
    **Sieve:** 0.89× against Rust on one host, 0.97× on another. Its time moves by up to 8% with where the code is placed, and aligning loops does not help (done 2026-12-31, [measurements](runs/2026-12-31-code-placement/)). Compare with `bench/placement.py`, never with one binary. Next: the crossing loop.
 4. **Reductions.** Implement `+~`, then vectorise sums. Compare with C under the same permission (`-fassociative-math`).
 5. **WebAssembly back end**, from the same SSA.
