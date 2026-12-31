@@ -480,8 +480,8 @@ class Gen:
             o = r.choice(["+%", "^"]); return f"({text} {o} {a})", lambda i: wrap(g(i) + f(i) if o == "+%" else g(i) ^ f(i), W)
         return text, g
     def narrow(s, ind):
-        """Loops over 8- and 16-bit arrays, long enough for every lane width."""
-        r = s.r; p = "    " * ind; v = s.name(); z = s.name(); h = s.name(); N = 200
+        """Loops over 8- and 16-bit arrays, long enough for two turns of four vectors of any lane."""
+        r = s.r; p = "    " * ind; v = s.name(); z = s.name(); h = s.name(); N = 600
         names = [s.name() for _ in range(3)]; types = [r.choice(["u8", "u8", "i8", "u16", "i16"]) for _ in names]
         fills = []
         for t in types:
@@ -495,7 +495,7 @@ class Gen:
             j = r.randrange(64); ks = [(f"{W}(knob[{j}])", lambda i: now[0], (0, 63))]
         a, f, _ = s.narrow_expr(W, v, r.randint(1, 4), arrays, ks)
         if r.random() < .3: a, f = s.high_half(W, v, arrays, a, f)
-        lo, hi = r.randrange(0, 40), r.choice([N - 2, N - 2, r.randrange(0, N - 2), 33, 64, 65])
+        lo, hi = r.randrange(0, 40), r.choice([N - 2, r.randrange(0, N - 2), r.randrange(0, 200), 33, 64, 65, 128, 256, 257])
         acc = "" if r.random() < .8 else f" {names[1]}[{v}] = {types[1]}%({a});"
         q = "print_u64(u64"
         head = "".join(f"{p}    let {n} = alloc [{t}; {N}];\n{p}    for {z} in 0..{N} {{ {n}[{z}] = {t}%(({z} * {m} + {ad}) >> {sh}); }}\n" for n, t, (m, ad, sh, _) in zip(names, types, fills))

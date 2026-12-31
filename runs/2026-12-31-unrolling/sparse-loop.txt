@@ -1,0 +1,11 @@
+# Our sparse product loop inside the C harness, one difference at a time (25 rounds, median and minimum, ms). carry: row[i + 1] kept for the next row. uN: N copies. g: one comparison as guard.
+clang           0.2296  min 0.2223
+roll        0.2614  min 0.2472
+roll-carry  0.2495  min 0.2350
+u2          0.2483  min 0.2353
+u4          0.2715  min 0.2556
+u8          0.2721  min 0.2563
+u8-g        0.2744  min 0.2589
+u8-g-carry  0.2510  min 0.2426
+u16-g-carry 0.2701  min 0.2510
+u2-g-carry  0.2433  min 0.2337

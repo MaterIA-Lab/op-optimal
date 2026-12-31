@@ -16,7 +16,7 @@ fn chase(n: i64{1..2000000000}, next: &[i32{0..n}; n], steps: i64) -> i64 {
 
 ## Best result so far
 
-First day, so this is a starting point, not a win: over six small kernels Optimal runs at **0.88×** the speed of the fastest of gcc, clang and Rust (geometric mean, one cloud machine). Against safe Rust alone it is level (1.00×). On a second machine it measured 0.857× against the fastest. Nothing in the six kernels needs a run-time check. See [PROGRESS.md](PROGRESS.md).
+Over six small kernels Optimal runs at **1.04×** the speed of the fastest of gcc, clang and Rust (geometric mean, one cloud machine), from 1.28× on an image blur to 0.88× on a sparse matrix product. The goal also asks for no kernel under 0.90×, so it is not met yet. Nothing in the six kernels needs a run-time check. See [PROGRESS.md](PROGRESS.md).
 
 ## Try it
 

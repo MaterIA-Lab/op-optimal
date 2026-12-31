@@ -30,9 +30,10 @@ fn latency(o: &Op) -> u32 {
 /// followed for a few turns, so a value carried round the loop arrives later than one that is not.
 fn arrivals(f: &Func, order: &[B]) -> Vec<u32> {
     let mut at = vec![0u32; f.ops.len()];
+    let follow = |at: &mut Vec<u32>, b: B| for &v in &f.blocks[b].ins { let o = &f.ops[v as usize]; at[v as usize] = o.uses().iter().map(|u| at[*u as usize]).max().unwrap_or(0) + latency(o); };
     for _ in 0..12 {
         for &b in order {
-            for &v in &f.blocks[b].ins { let o = &f.ops[v as usize]; at[v as usize] = o.uses().iter().map(|u| at[*u as usize]).max().unwrap_or(0) + latency(o); }
+            follow(&mut at, b);
             for (s, a) in f.blocks[b].term.succ() {
                 // Parameters are written at once: read every argument first.
                 let new: Vec<u32> = a.iter().map(|v| at[*v as usize]).collect();
@@ -40,6 +41,8 @@ fn arrivals(f: &Func, order: &[B]) -> Vec<u32> {
             }
         }
     }
+    // The last turn left in the parameters what the next one starts with. Compare values of one turn.
+    for &b in order { follow(&mut at, b); }
     at
 }
 
