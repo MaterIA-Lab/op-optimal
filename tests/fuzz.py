@@ -129,6 +129,7 @@ class Gen:
         if s.arr and k < .82:
             q = r.random()
             if r.random() < .15: return s.narrow(ind)
+            if r.random() < .2: return s.late(ind) if r.random() < .5 else s.mixer(ind)
             if r.random() < .2: return s.chain(ind)
             if q < .12: return s.fixed(ind)
             if q < .16: return s.waits(ind)
@@ -228,6 +229,89 @@ class Gen:
             e["out"].append(str(e[x]))
         body = "\n".join(f"{p}    {a}" for a, _ in steps)
         return f"{p}let {k}: i64 = {K};\n{p}var {x}: {t} = 0;\n{p}for {v} in {lo[0]}..{hi[0]} {{\n{body}\n{p}}}\n{p}{q}({x})); newline();", g
+    def late(s, ind):
+        """Reads elements, may change their arrays, and only then uses what it read, once each:
+        the shape in which an instruction could read memory by itself, too late."""
+        import operator as O
+        r = s.r; p = "    " * ind; t = r.choice([u for u, _ in s.arr.values() if u in ("u32", "i64", "u64")] or ["u32"]) if r.random() < .7 else r.choice(list(T)); As = [n for n, (u, _) in s.arr.items() if u == t] or s.base
+        t = s.arr[As[0]][0]; As = [n for n in As if s.arr[n][0] == t]; W = r.choice([t, t, "i64" if t[0] == "i" else "u64"])
+        src, fs, xs, at = [], [], [], []
+        for _ in range(r.randint(1, 3)):
+            n = r.choice(As); x = s.name(); i, fi = s.idx(64) if r.random() < .5 else s.knob(); xs.append(x); at.append((n, i, fi))
+            src.append(f"{p}let {x}: {t} = {n}[{i}];"); fs.append(lambda e, n=n, x=x, fi=fi: e.__setitem__(x, e[n][fi(e)]))
+        for _ in range(r.choice([0, 1, 1, 2])):
+            if r.random() < .2: a, f = s.recursive(); src.append(p + a); fs.append(f); continue
+            n = r.choice(As + list(s.arr)); i, fi = s.knob()
+            if r.random() < .5: n, i, fi = r.choice(at)  # exactly what was read
+            a, f = s.expr(s.arr[n][0], 1)
+            src.append(f"{p}{n}[{i}] = {a};"); fs.append(lambda e, n=n, fi=fi, f=f: e[n].__setitem__(fi(e), f(e)))
+        text, val = s.expr(W, 1)
+        for x in xs:
+            o = r.choice(["+%", "+%", "-%", "-%", "*%", "&", "|", "^"]); up = f"{W}({x})" if W != t else x; back = r.random() < .5
+            def g(e, v=val, o=o, x=x, back=back):
+                a, b = v(e), e[x]; a, b = (a, b) if back else (b, a)
+                return wrap({"+%": a + b, "-%": a - b, "*%": a * b, "&": a & b, "|": a | b, "^": a ^ b}[o], W)
+            text, val = (f"({text} {o} {up})" if back else f"({up} {o} {text})"), g
+        if r.random() < .5:
+            # The last element read decides a branch instead.
+            n = r.choice(As); i, fi = s.knob(); o, c = r.choice([("<", O.lt), ("<=", O.le), (">", O.gt), (">=", O.ge), ("==", O.eq), ("!=", O.ne)]); x = s.name()
+            y, fy = s.lit(t) if r.random() < .5 else (lambda a: (a[0], a[1]))(s.expr(t, 1)); src.append(f"{p}let {x}: {t} = {n}[{i}];"); fs.append(lambda e, n=n, x=x, fi=fi: e.__setitem__(x, e[n][fi(e)]))
+            a, b, swap = x, y, r.random() < .5
+            if t not in ("i64", "u64") and r.random() < .3:
+                # Against a number that the element type may not have.
+                z = r.choice([-1, 128, 255, 256, 300, -129, -300, 1 << 16, (1 << 31) - 1, 1 << 31, -(1 << 31) - 1, (1 << 32) - 1, 1 << 32, (1 << 32) + 5]); a, b, fy = f"i64({x})", f"i64({z})", lambda e, z=z: z
+            k = f"{b} {o} {a}" if swap else f"{a} {o} {b}"; z, fz = s.expr(W, 1); inner = (text, val); m = s.name()
+            src.append(f"{p}var {m}: {W} = {z};\n{p}if {k} {{ {m} = {text}; }}")
+            def h(e): u, w = e[x], fy(e); e[m] = fz(e); e[m] = inner[1](e) if (c(w, u) if swap else c(u, w)) else e[m]
+            fs.append(h); text, val = m, lambda e: e[m]
+        q = "print_u64(u64" if W[0] == "u" else "print_i64(i64"
+        def g(e):
+            for f in fs: f(e)
+            e["out"].append(str(val(e)))
+        return "\n".join(src) + f"\n{p}{q}({text})); newline();", g
+    def mixer(s, ind):
+        """A loop that carries a few values and mixes them with long chains, `not` and shared
+        factors, as hash functions do."""
+        r = s.r; p = "    " * ind; t = r.choice(["u32", "u32", "u64", "i32", "i64", "u8"]); b = int(t[1:]); vs = [s.name() for _ in range(r.randint(2, 7))]; i = s.name(); n = r.randint(1, 9)
+        init = [s.lit(t) for _ in vs]; ones = f"{t}({T[t][1]})" if t[0] == "u" else f"{t}(-1)"; As = [a for a, (u, _) in s.arr.items() if u == t]
+        def leaf():
+            k = r.random()
+            if As and k < .25: a = r.choice(As); return f"{a}[{i}]", lambda e: e[a][e[i]]
+            if k < .35: return s.lit(t)
+            v = r.choice(vs)
+            if k < .55 and b >= 32: c = r.randrange(1, b); return f"(({v} >> {c}) | ({v} << {b - c}))" if t[0] == "u" else f"({v} >> {c})", lambda e: (e[v] >> c | e[v] << b - c) & T[t][1] if t[0] == "u" else e[v] >> c
+            return v, lambda e: e[v]
+        def bitmix():
+            (x, fx), (y, fy), (z, fz) = leaf(), leaf(), leaf(); k = r.randrange(4)
+            if k == 0: return f"(({x} & {y}) ^ (({x} ^ {ones}) & {z}))", lambda e: wrap((fx(e) & fy(e)) ^ (~fx(e) & fz(e)), t)
+            if k == 1: return f"(({x} & {y}) ^ ({z} & {x}))", lambda e: wrap((fx(e) & fy(e)) ^ (fz(e) & fx(e)), t)
+            if k == 2: return f"(({x} & {y}) | ({x} & {z}))", lambda e: wrap((fx(e) & fy(e)) | (fx(e) & fz(e)), t)
+            return f"({z} & ({ones} ^ {x}))", lambda e: wrap(fz(e) & ~fx(e), t)
+        def chain():
+            o = r.choice(["+%", "+%", "^", "*%", "&", "|", "-%"]); xs = [bitmix() if r.random() < .3 else leaf() for _ in range(r.randint(2, 7))]; text = xs[0][0]
+            turn = [r.random() < .2 for _ in xs]
+            for x, w in zip(xs[1:], turn[1:]): text = f"({x[0]} {o} {text})" if w else f"({text} {o} {x[0]})"
+            def g(e):
+                a = xs[0][1](e)
+                for (_, f), w in zip(xs[1:], turn[1:]): c = f(e); a = wrap({"-%": c - a if w else a - c, "+%": a + c, "^": a ^ c, "*%": a * c, "&": a & c, "|": a | c}[o], t)
+                return a
+            return text, g
+        steps = []
+        for _ in range(r.randint(1, 4)): steps.append((r.choice(vs), chain() if r.random() < .6 else leaf()))
+        if As and r.random() < .4: a = r.choice(As); steps.insert(r.randrange(len(steps) + 1), ((a, i), chain()))
+        name = lambda x: f"{x[0]}[{x[1]}]" if isinstance(x, tuple) else x
+        q = "print_u64(u64" if t[0] == "u" else "print_i64(i64"; body = "".join(f"{p}    {name(x)} = {a};\n" for x, (a, _) in steps)
+        text = "".join(f"{p}var {v}: {t} = {a};\n" for v, (a, _) in zip(vs, init)) + f"{p}for {i} in 0..{n} {{\n{body}{p}}}\n" + "\n".join(f"{p}{q}({v})); newline();" for v in vs)
+        def g(e):
+            for v, (_, f) in zip(vs, init): e[v] = f(e)
+            for j in range(n):
+                e[i] = j
+                for x, (_, f) in steps:
+                    y = f(e)
+                    if isinstance(x, tuple): e[x[0]][j] = y
+                    else: e[x] = y
+            e["out"].extend(str(e[v]) for v in vs)
+        return text, g
     def recursive(s):
         """A call the compiler cannot inline, which changes an array."""
         r = s.r; n = r.choice(s.base); t = s.arr[n][0]; d = r.randint(0, 3); name = f"rec_{n}"

@@ -251,6 +251,9 @@ FAULTS = [
     ('vec: last vector overruns', 'vec.rs',
      'Op::Cmp(CC::Le, ni, lim)',
      'Op::Cmp(CC::Lt, ni, bound)'),
+    ('chains: type of a constant trusted', 'chains.rs',
+     'Op::CI(c) => t.int() && t.range().0 <= c as i128 && c as i128 <= t.range().1, _',
+     'Op::CI(_) if false => false, _'),
 ]
 def last(cmd, env):
     try: p = subprocess.run([sys.executable, *cmd], cwd=ROOT, env=env, capture_output=True, text=True, timeout=1500)
