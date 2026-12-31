@@ -43,10 +43,11 @@ Confirm the speed on a second machine and on a dedicated one. Then build the fir
 Generated from the run logs by `scripts/build_progress.py`. Newest first.
 
 <!-- RUNS:START -->
-10 runs: 4 promising, 6 diagnostic.
+11 runs: 5 promising, 6 diagnostic.
 
 | Date | Run | Verdict | Result | What we learned |
 |---|---|---|---|---|
+| 2026-12-31 22:42 | [Do not read again what the last turn already had](runs/2026-12-31-carried-values/) | 🟡 promising | 1.065× overall (before 1.043×), 0.95× to 1.29× per kernel; sparse product 0.96× (before 0.89×), SHA-256 1.04× (before 0.99×) | The compiler now keeps a value that one turn of a loop reads or writes if a later turn needs it again. The sparse product runs 1.08 times and SHA-256 1.05 times as fast, and the average over six tests is 1.065× the fastest of gcc, clang and Rust. For the first time no test is under the 0.90× floor of the goal, but on one shared machine only. |
 | 2026-12-31 21:15 | [Repeating the body of a loop, and copies that cost nothing](runs/2026-12-31-unrolling/) | 🟡 promising | matrix product 1.20× (before 0.95×); 1.040× overall (before 1.000×), 0.88× to 1.28× per kernel | Repeating small vector loops four times between two tests makes the matrix product 1.27 times as fast (3.13 to 2.47 ms) and the average over six tests 1.04× the fastest of gcc, clang and Rust, on one machine. The same idea made SHA-256 4.5% slower and was dropped there, because the copies it removes cost nothing on this processor. The sparse product, at 0.88×, is the only test under the 0.90× floor. |
 | 2026-12-31 17:00 | [Does it matter where the code is placed in memory?](runs/2026-12-31-code-placement/) | 🔎 diagnostic | same speed (1.001× the previous compiler), programs 11% smaller; SHA-256 1.19× reproduced | Loops were never aligned in memory as we believed, and aligning them for real makes nothing faster. Removing the alignment makes the six test programs 11% smaller at the same speed. A second machine also confirms the faster SHA-256 of the previous run. |
 | 2026-12-31 16:20 | [Wrong 64-bit results after reordering a chain with constants](runs/2026-12-31-constant-type/) | 🔎 diagnostic | 1 bug fixed; 12,000 fuzzed programs with no mismatch afterwards | The compiler merged a few hours earlier could lose the upper half of a 64-bit number when a program mixed 32-bit values and constants with "exclusive or". Two of 12,000 random programs showed it. It is fixed, with a test that fails without the fix. |

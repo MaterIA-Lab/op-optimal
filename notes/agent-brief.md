@@ -77,7 +77,7 @@ Same algorithm, same input, same checksum. Kernel time only, one pinned core, in
 ## Run ledger
 
 <!-- RUNS:START -->
-10 runs: 4 promising, 6 diagnostic.
+11 runs: 5 promising, 6 diagnostic.
 
 | Run | Date | Verdict | Idea | Result | Baseline | Closes | Opens | Model |
 |---|---|---|---|---|---|---|---|---|
@@ -91,6 +91,7 @@ Same algorithm, same input, same checksum. Kernel time only, one pinned core, in
 | [2026-12-31-constant-type](../runs/2026-12-31-constant-type/) | 2026-12-31 16:20 | diagnostic | — | 1 bug fixed; 12,000 fuzzed programs with no mismatch afterwards | the compiler at 678e681 | — | — | claude-opus-5-6 (configured id; the serving model may differ) |
 | [2026-12-31-code-placement](../runs/2026-12-31-code-placement/) | 2026-12-31 17:00 | diagnostic | — | same speed (1.001× the previous compiler), programs 11% smaller; SHA-256 1.19× reproduced | the compiler at 678e681, and the fastest of gcc, clang and Rust per kernel | loop alignment; sieve loop placement | why sieve lost 1 to 3% with shorter code | claude-opus-5-6 (configured id; the serving model may differ) |
 | [2026-12-31-unrolling](../runs/2026-12-31-unrolling/) | 2026-12-31 21:15 | promising | — | matrix product 1.20× (before 0.95×); 1.040× overall (before 1.000×), 0.88× to 1.28× per kernel | fastest of gcc, clang and Rust per kernel | unrolling by the rotation period; unrolled vector loops | loads carried to the next turn (sparse product); unrolling of scalar loops with a cheap way in | claude-opus-5-6 (configured id; the serving model may differ) |
+| [2026-12-31-carried-values](../runs/2026-12-31-carried-values/) | 2026-12-31 22:42 | promising | — | 1.065× overall (before 1.043×), 0.95× to 1.29× per kernel; sparse product 0.96× (before 0.89×), SHA-256 1.04× (before 0.99×) | fastest of gcc, clang and Rust per kernel | loads carried to the next turn (sparse product) | confirm the goal on a second host and a dedicated machine; carried loads behind a check | claude-opus-5-6 (configured id; the serving model may differ) |
 
 Summaries, oldest first:
 
@@ -104,4 +105,5 @@ Summaries, oldest first:
 - **2026-12-31-constant-type** (diagnostic): The compiler merged a few hours earlier could lose the upper half of a 64-bit number when a program mixed 32-bit values and constants with "exclusive or". Two of 12,000 random programs showed it. It is fixed, with a test that fails without the fix.
 - **2026-12-31-code-placement** (diagnostic): Loops were never aligned in memory as we believed, and aligning them for real makes nothing faster. Removing the alignment makes the six test programs 11% smaller at the same speed. A second machine also confirms the faster SHA-256 of the previous run.
 - **2026-12-31-unrolling** (promising): Repeating small vector loops four times between two tests makes the matrix product 1.27 times as fast (3.13 to 2.47 ms) and the average over six tests 1.04× the fastest of gcc, clang and Rust, on one machine. The same idea made SHA-256 4.5% slower and was dropped there, because the copies it removes cost nothing on this processor. The sparse product, at 0.88×, is the only test under the 0.90× floor.
+- **2026-12-31-carried-values** (promising): The compiler now keeps a value that one turn of a loop reads or writes if a later turn needs it again. The sparse product runs 1.08 times and SHA-256 1.05 times as fast, and the average over six tests is 1.065× the fastest of gcc, clang and Rust. For the first time no test is under the 0.90× floor of the goal, but on one shared machine only.
 <!-- RUNS:END -->
