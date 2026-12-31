@@ -93,6 +93,36 @@
       "how_es": "El compilador reorganiza los bucles para que vayan más rápido. Cada cambio se apoya en hechos sobre el bucle, como si llega a ejecutarse o si termina alguna vez. Tres de esos hechos se daban por supuestos sin comprobarlos.",
       "compared_with_es": "El mismo compilador antes de los arreglos y un intérprete independiente, escrito en Python, de programas generados al azar. La velocidad se midió frente a C (gcc y clang) y Rust seguro en seis programas pequeños.",
       "faster_where_es": "Nada fue más rápido ni más lento. Antes y después de los arreglos, Optimal rindió 0,857× frente al más rápido de gcc, clang y Rust (media geométrica, seis programas, 15 rondas, una máquina en la nube compartida)."
+    },
+    {
+      "id": "2026-12-31-translation-audit",
+      "path": "runs/2026-12-31-translation-audit/",
+      "title": "Checking the parts of the compiler that nothing proved",
+      "date": "2026-12-31 01:30",
+      "verdict": "diagnostic",
+      "summary": "An audit found three more compiler bugs, one that printed wrong results, one that crashed programs with over 500 parameters and one that crashed the compiler. All are fixed. The compiler now checks its own use of registers in every program, and two new test tools attack what it believes. None of 185,425 false statements was accepted as proved.",
+      "model": "claude-sonnet-5-6 (configured id; the serving model may differ)",
+      "agent": "claude",
+      "host": "cloud-xeon-2.3-2c",
+      "result": "3 bugs fixed; 0 of 185,425 false statements accepted; 56 of 56 injected faults caught",
+      "baseline": "the compiler at 28baaae",
+      "closes": [
+        "audit of sema.rs",
+        "audit of the register allocator",
+        "fuzzing endless loops and arrays of indices"
+      ],
+      "opens": [
+        "check each optimisation",
+        "structured loop level step 1"
+      ],
+      "cost": "not captured",
+      "how": "A compiler that promises safety has to be right about two things nobody was checking. First, what it believes about each number. We ran random programs, picked statements that were false, and asked the compiler to prove them. Second, where it keeps each number in the processor. It now retraces every program it builds and refuses to write one where a number is not where it should be.",
+      "compared_with": "The same compiler before the audit. To see whether the tests are any good, we broke the compiler on purpose in 56 different places and counted how many breaks were noticed.",
+      "faster_where": "Nothing got faster or slower. The six benchmark programs come out identical byte for byte, and compiling takes the same time (1.001×, 12 programs, 25 repetitions, one shared cloud machine).",
+      "title_es": "Comprobar las partes del compilador que nadie demostraba",
+      "how_es": "Un compilador que promete seguridad tiene que acertar en dos cosas que nadie comprobaba. Primero, en lo que cree sobre cada número. Ejecutamos programas al azar, elegimos afirmaciones falsas y le pedimos que las demostrara. Segundo, en dónde guarda cada número dentro del procesador. Ahora repasa cada programa que genera y se niega a escribirlo si algún número no está donde debe.",
+      "compared_with_es": "El mismo compilador antes de la revisión. Para saber si las pruebas sirven, estropeamos el compilador a propósito en 56 sitios distintos y contamos cuántas averías se detectaban.",
+      "faster_where_es": "Nada fue más rápido ni más lento. Los seis programas de prueba salen idénticos byte a byte y compilar tarda lo mismo (1,001×, 12 programas, 25 repeticiones, una máquina en la nube compartida)."
     }
   ]
 }
