@@ -1,0 +1,22 @@
+//! out: 20 18446744073709551608 18446744073709551608 18446744073709551613
+// One constant serves every type that uses its value: the -1 inside `x - 1` on a u32 is also the
+// u64 with all bits set. Its type is that of the first use, and says nothing about its size.
+// Joining two constants first (they are ready first) once gave a u32, and the upper half was lost.
+fn wall(d: i64{0..2}) { if d > 0 { wall(d - 1); } }
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [u32{0..100}; 4]; a[0] = 8; a[1] = 10; wall(1);
+        let x: u32 = a[0];
+        a[2] = max(x, 1) - 1; a[3] = min(x + 5, 99); wall(1);
+        print_u64(u64(a[2] + a[3])); print(_, " ");
+        // 8 ^ 10 ^ 5 = 7, inverted in 64 bits.
+        let w = u64(a[0]) ^ 0xffffffffffffffff ^ 5 ^ u64(a[1]);
+        print_u64(w); print(_, " ");
+        // Another order of the operands.
+        let z = u64(a[1]) ^ 5 ^ 18446744073709551615 ^ u64(a[0]);
+        print_u64(z); print(_, " ");
+        // One constant, joined with a value that really is a u32.
+        print_u64(u64(a[0]) ^ 0xffffffffffffffff ^ u64(a[1])); newline();
+    }
+    return 0;
+}

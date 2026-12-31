@@ -85,10 +85,13 @@ fn and_not(f: &mut Func, order: &[B]) {
 }
 
 /// The type of a new value made from `x` and `y`. And, or and exclusive or of two values of one type
-/// stay in it; anything else is only known to be 64 bits.
+/// stay in it; anything else is only known to be 64 bits. Value numbering keeps one constant for
+/// every type that uses its value, so the type of a constant says nothing: only its value counts.
 fn meet(f: &Func, op: BO, x: V, y: V) -> P {
-    let (s, t) = (f.ty[x as usize], f.ty[y as usize]);
-    match op { BO::Add32 => P::U32, BO::Add => P::I64, _ if s == t => s, _ => P::I64 }
+    let ty = |v: V| f.ty[v as usize];
+    let is = |v: V, t: P| match f.ops[v as usize] { Op::CI(c) => t.int() && t.range().0 <= c as i128 && c as i128 <= t.range().1, _ => ty(v) == t };
+    let t = if matches!(f.ops[x as usize], Op::CI(_)) { ty(y) } else { ty(x) };
+    match op { BO::Add32 => P::U32, BO::Add => P::I64, _ if is(x, t) && is(y, t) => t, _ => P::I64 }
 }
 
 pub fn run(f: &mut Func) {
@@ -116,8 +119,9 @@ pub fn run(f: &mut Func) {
             let last = if op == BO::Add { todo.iter().position(|&x| matches!(f.ops[x as usize], Op::CI(_))).map(|i| todo.remove(i)) } else { None };
             gone.extend(&inner);
             let mut make = |f: &mut Func, at: &mut Vec<u32>, here: &mut HashSet<V>, uses: &mut Vec<u32>, op: BO, x: V, y: V| {
-                let n = f.val(Op::Bin(op, x, y), meet(f, op, x, y));
-                at.push(at[x as usize].max(at[y as usize]) + 1); uses.push(1);
+                let both = match (&f.ops[x as usize], &f.ops[y as usize]) { (Op::CI(a), Op::CI(b)) => crate::opt::fold_bin(op, *a, *b), _ => None };
+                let n = match both { Some(c) => f.val(Op::CI(c), P::I64), None => f.val(Op::Bin(op, x, y), meet(f, op, x, y)) };
+                at.push(if both.is_some() { 0 } else { at[x as usize].max(at[y as usize]) + 1 }); uses.push(1);
                 here.insert(n); before.entry(root).or_default().push(n);
                 n
             };

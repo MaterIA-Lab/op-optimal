@@ -209,6 +209,27 @@
       "how_es": "El mismo cálculo se puede escribir con instrucciones distintas del procesador y en otro orden. El compilador ahora lee la memoria dentro de la instrucción que necesita el valor, usa una sola instrucción para «no esto, y aquello», y suma las cadenas largas de forma que el número que llega el último se sume el último. Así hay menos trabajo esperando.",
       "compared_with_es": "Los mismos seis algoritmos en C (gcc y clang) y Rust seguro, con optimización completa para el mismo procesador y exigiendo los mismos resultados, además del compilador anterior en la misma medición.",
       "faster_where_es": "En una sola máquina compartida de 2 núcleos. SHA-256 pasó de 0,77× a 0,95× de la mejor referencia, así que sigue siendo más lento que gcc. Las demás pruebas no cambiaron más allá del ruido. El desenfoque de imagen queda en 1,30×, seguir punteros en 1,00×, el producto disperso en 0,99×, la criba de primos en 0,97× y el producto de matrices en 0,88×."
+    },
+    {
+      "id": "2026-12-31-constant-type",
+      "path": "runs/2026-12-31-constant-type/",
+      "title": "Wrong 64-bit results after reordering a chain with constants",
+      "date": "2026-12-31 16:20",
+      "verdict": "diagnostic",
+      "summary": "The compiler merged a few hours earlier could lose the upper half of a 64-bit number when a program mixed 32-bit values and constants with \"exclusive or\". Two of 12,000 random programs showed it. It is fixed, with a test that fails without the fix.",
+      "model": "claude-opus-5-6 (configured id; the serving model may differ)",
+      "agent": "claude",
+      "host": "none",
+      "result": "1 bug fixed; 12,000 fuzzed programs with no mismatch afterwards",
+      "baseline": "the compiler at 678e681",
+      "cost": "not captured",
+      "how": "Two sessions wrote the same optimisation without knowing of each other. Joining the random-program generators of both and running them on the merged compiler produced shapes that neither had tried alone, and two programs printed wrong numbers.",
+      "compared_with": "The compiler before the optimisation, the second independent version of it, and a simple interpreter that works out the right answer. All three agreed against the merged compiler.",
+      "faster_where": "Nothing was timed. This is a correction of wrong results, not a speed change.",
+      "title_es": "Resultados de 64 bits incorrectos al reordenar una cadena con constantes",
+      "how_es": "Dos sesiones escribieron la misma optimización sin saberlo. Al juntar los generadores de programas al azar de ambas y pasarlos por el compilador publicado salieron formas que ninguna había probado, y dos programas imprimieron números incorrectos.",
+      "compared_with_es": "El compilador anterior a la optimización, la segunda versión independiente y un intérprete sencillo que calcula la respuesta correcta. Los tres coincidían frente al compilador publicado.",
+      "faster_where_es": "No se midió ningún tiempo. Es la corrección de resultados incorrectos, no un cambio de velocidad."
     }
   ]
 }
