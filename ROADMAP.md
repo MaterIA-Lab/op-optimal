@@ -16,6 +16,8 @@ Order matters more than dates. Each milestone has an exit test, and the next one
 
 ## Next steps
 
+Order by the measured gap to the fastest of gcc, clang and Rust (owner's priority, 2026-12-31). Foundations go first only when the next gain needs them: the loop level below is limited to what narrow lanes and reductions require.
+
 0. **Foundations before features.** Review what stage 0 chose quickly, and decide with evidence whether to keep or replace it:
    - **Decided** (2026-12-31): a structured loop level above SSA ([design](notes/design/loop-level-ir.md)). Next: define it and lower it to today's graph.
    - Done: the fuzzer generates float arrays, calls with contracts, nested regions, `while` loops, endless loops, arrays of indices, calls that are not inlined and counters of every type.
@@ -28,6 +30,8 @@ Order matters more than dates. Each milestone has an exit test, and the next one
 5. **WebAssembly back end**, from the same SSA.
 6. **Stage fusion**, at a level above SSA, where loops and arrays are still visible.
 7. **PolyBench/C, STREAM and AES-GCM** ports.
+8. **Data structures of C and Rust.** List what their programs rely on (structs, enums with data, slices, growable arrays, hash maps), then decide for each: copy it, or improve it with facts C and Rust cannot state. Structs come first (milestone 3).
+9. **Review the syntax and the commands for AI use.** Write a set of programs with fresh agents that only read SPEC.md, count the mistakes by cause, and fix the most common causes. Known suspects: `%` means remainder, wrapping (`+%`) and wrapping conversion (`i32%(x)`); a space decides whether `{` opens a range or a block.
 
 ## Principles
 
