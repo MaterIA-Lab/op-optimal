@@ -19,6 +19,9 @@ fn uses(f: &Func, order: &[B]) -> Vec<u32> {
 /// The value with every bit of an unsigned type set, or -1 for the signed ones and 64 bits.
 fn ones(t: P) -> i64 { match t { P::Bool => 1, P::U8 => 0xff, P::U16 => 0xffff, P::U32 => 0xffff_ffff, _ => -1 } }
 
+/// A commutative operation with its constant, if any, second: the back end expects it there.
+fn second(f: &Func, o: BO, x: V, y: V) -> Op { match (ci(f, x), ci(f, y)) { (Some(a), Some(b)) => crate::opt::fold_bin(o, a, b).map_or(Op::Bin(o, x, y), Op::CI), (Some(_), None) => Op::Bin(o, y, x), _ => Op::Bin(o, x, y) } }
+
 fn combine(f: &mut Func) -> bool {
     let order = rpo(f);
     let mut n = uses(f, &order);
@@ -41,9 +44,9 @@ fn combine(f: &mut Func) -> bool {
                     let (Op::Bin(BO::And, a, b1), Op::Bin(BO::And, c, d)) = (&f.ops[p as usize], &f.ops[q as usize]) else { i += 1; continue };
                     let (a, b1, c, d) = (*a, *b1, *c, *d);
                     if let Some((s, x, y)) = [(a, c, b1, d), (a, d, b1, c), (b1, c, a, d), (b1, d, a, c)].iter().find(|m| m.0 == m.1).map(|m| (m.0, m.2, m.3)) {
-                        let k = f.val(Op::Bin(o, x, y), t); n.push(1); n[s as usize] -= 1;
+                        let k = f.val(second(f, o, x, y), t); n.push(1); n[s as usize] -= 1;
                         (n[p as usize], n[q as usize]) = (0, 0);
-                        f.ops[v as usize] = Op::Bin(BO::And, s, k); f.blocks[b].ins.insert(i, k); i += 1; changed = true;
+                        f.ops[v as usize] = second(f, BO::And, s, k); f.blocks[b].ins.insert(i, k); i += 1; changed = true;
                     }
                 }
                 _ => {}
@@ -132,10 +135,10 @@ fn chains(f: &mut Func, b: B, n: &[u32], index: &HashSet<V>, at: &HashMap<V, u32
         loop {
             w.sort();
             let (x, y) = (w[0], w[1]);
-            if w.len() == 2 { f.ops[v as usize] = Op::Bin(o, x.2, y.2); break; }
+            if w.len() == 2 { f.ops[v as usize] = second(f, o, x.2, y.2); break; }
             // A partial sum may leave the range of the written type, so it does not claim that type.
             let t = match o { BO::Add | BO::Mul => P::I64, _ => f.ty[v as usize] };
-            let k = f.val(Op::Bin(o, x.2, y.2), t);
+            let k = f.val(second(f, o, x.2, y.2), t);
             let pos = x.3.max(y.3).max(first);
             after.entry(pos).or_default().push(k);
             w.drain(..2); w.push((x.0.max(y.0) + cost, next, k, pos)); next += 1;
@@ -172,7 +175,7 @@ mod tests {
                 let o = if r(2) == 0 { main } else { [BO::And, BO::Xor, BO::Or][r(3)] };
                 let pick = |r: &mut dyn FnMut(usize) -> usize| if r(2) == 0 { vs[vs.len() - 1] } else { vs[r(vs.len())] };
                 let (a, b) = (pick(&mut r), pick(&mut r));
-                let mut v = f.val(Op::Bin(o, a, b), t); f.blocks[0].ins.push(v);
+                let op = second(&f, o, a, b); let mut v = f.val(op, t); f.blocks[0].ins.push(v);
                 // As the front end does: a wrapped result is cut to its type.
                 if t.size() < 8 && matches!(o, BO::Add | BO::Mul) { let c = f.val(Op::CI(if t == P::I32 { 0xff } else { ones(t) }), t); v = f.val(Op::Bin(BO::And, v, c), t); f.blocks[0].ins.extend([c, v]); }
                 vs.push(v);
@@ -181,6 +184,7 @@ mod tests {
             let mut g = f.clone(); run(&mut g);
             andn += g.blocks[0].ins.iter().any(|v| matches!(g.ops[*v as usize], Op::Bin(BO::AndN, ..))) as usize; moved += (g.ops.len() > f.ops.len()) as usize;
             for _ in 0..4 { let a: Vec<i64> = (0..4).map(|_| crate::opt::wrap_to([0, 1, -1, i64::MIN, i64::MAX, r(1 << 30) as i64 * 0x1_0000_1237][r(6)], t)).collect(); assert_eq!(eval(&f, &a), eval(&g, &a), "{}\n{}", f.dump(), g.dump()); }
+            for &v in &g.blocks[0].ins { if let Op::Bin(_, a, b) = g.ops[v as usize] { assert!(ci(&g, a).is_none() || ci(&g, b).is_some(), "a constant became the first operand"); } }
         }
         assert!(andn > 200 && moved > 200, "the test reaches the rules: {andn} {moved}");
     }

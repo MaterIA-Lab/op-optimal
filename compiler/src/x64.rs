@@ -765,12 +765,12 @@ fn body(f: &Func, order: &[B], (loc, fold, frame, saved): (&[L], &[bool], i32, &
     // Incoming arguments use the caller's view of the convention.
     let inc: Vec<(L, L)> = { let (mut i, mut x, mut g) = (0, 0, 0); f.params.iter().map(|&p| { let s = if isx(f.ty[p as usize]) { x += 1; if x <= 8 { L::X(x as u8 - 1) } else { g += 1; L::G(ARGS + g * 8) } } else { i += 1; if i <= ARG_I.len() { L::R(ARG_I[i - 1]) } else { g += 1; L::G(ARGS + g * 8) } }; (c.loc[p as usize], s) }).collect() };
     c.pmove(inc);
-    // The first block of each loop in the layout is aligned.
-    let tops: HashSet<B> = crate::opt::loops(f).iter().filter_map(|(_, s)| order.iter().copied().find(|b| s.contains(b))).collect();
     // A block that would emit nothing is skipped by jumping straight to its successor.
     let empty: Vec<Option<B>> = f.blocks.iter().map(|b| match &b.term { Term::Jmp(t, a) if b.ins.iter().all(|v| c.fold[*v as usize]) && f.blocks[*t].params.iter().zip(a).all(|(p, v)| c.loc[*p as usize] == c.l(*v)) => Some(*t), _ => None }).collect();
     let target = |mut b: B| { let mut n = 0; while let Some(t) = empty[b] { b = t; n += 1; if n > 100 { break; } } b };
     let real: Vec<B> = order.iter().copied().filter(|b| empty[*b].is_none() || target(*b) == *b || *b == order[0]).collect();
+    // The first block of each loop that is really emitted is aligned.
+    let tops: HashSet<B> = crate::opt::loops(f).iter().filter_map(|(_, s)| real.iter().copied().find(|b| s.contains(b))).collect();
     for (k, &b) in real.iter().enumerate() {
         let next = real.get(k + 1).copied();
         if tops.contains(&b) { const N: [&[u8]; 8] = [&[0x90], &[0x66, 0x90], &[0x0F, 0x1F, 0], &[0x0F, 0x1F, 0x40, 0], &[0x0F, 0x1F, 0x44, 0, 0], &[0x66, 0x0F, 0x1F, 0x44, 0, 0], &[0x0F, 0x1F, 0x80, 0, 0, 0, 0], &[0x0F, 0x1F, 0x84, 0, 0, 0, 0, 0]];
