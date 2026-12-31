@@ -257,7 +257,7 @@ fn alloc(f: &Func, order: &[B], fold: &[bool], stress: u64) -> (Vec<L>, i32, Vec
         let free: Vec<L> = cand.into_iter().filter(|c| !used.contains(c)).collect();
         let free: Vec<L> = if stress == 0 { free } else {
             let mut left: Vec<L> = free.into_iter().filter(|l| match l { L::R(r) => keep_r >> r & 1 == 1, L::X(r) => keep_x >> r & 1 == 1, _ => true }).collect();
-            if left.is_empty() { left } else { let k = rnd(left.len() as u64) as usize; vec![left.swap_remove(k)] }
+            if left.is_empty() || rnd(4) == 0 { vec![] } else { let k = rnd(left.len() as u64) as usize; vec![left.swap_remove(k)] }
         };
         let pref = hints[i].iter().filter_map(|&h| col[h]).find(|c| free.contains(c));
         col[i] = Some(pref.or(free.first().copied()).unwrap_or_else(|| if isv(f, vals[i]) { slots += 4; L::VS((slots - 4) * 8) } else { slots += 1; L::S((slots - 1) * 8) }));

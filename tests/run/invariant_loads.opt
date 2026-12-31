@@ -1,0 +1,32 @@
+//! out: 24 0 6 7 13
+// A read whose index does not change may leave the loop only if nothing in the loop writes the
+// array, no call can, and the read happens on every iteration.
+fn beside_store(a: &mut [i64; 8]) -> i64 {
+    var s: i64 = 0;
+    for i in 0..5 { s = s +% a[3]; a[3] = i * 4; }
+    return s;
+}
+fn guarded(n: i64, k: i64{0..}, a: &[i64; n]) -> i64 {
+    var s: i64 = 0;
+    for i in 0..5 { if k < n { s = s +% a[k]; } }
+    return s;
+}
+// Recursive, so never inlined.
+fn bump(d: i64{0..3}, a: &mut [i64; 8]) { if d > 0 { bump(d - 1, &mut a); } a[d] = a[d] +% 1; }
+fn beside_call(a: &mut [i64; 8]) -> i64 {
+    var s: i64 = 0;
+    for i in 0..4 { s = s +% a[0]; bump(0, &mut a); }
+    return s;
+}
+fn around_call(a: &mut [i64; 8]) -> i64 { let x = a[1]; bump(1, &mut a); return x *% 0 +% a[1] *% 7; }
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i64; 8]; let b = alloc [i64; 8]; let c = alloc [i64; 8];
+        print_i64(beside_store(&mut a)); print(_, " ");
+        print_i64(guarded(_, 1000000000000, &a)); print(_, " ");
+        print_i64(beside_call(&mut b)); print(_, " ");
+        print_i64(around_call(&mut c)); print(_, " ");
+        a[7] = 13; print_i64(a[7]); newline();
+    }
+    return 0;
+}

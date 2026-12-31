@@ -21,7 +21,10 @@ def one(f):
         if h.get("err", "") not in p.stderr: return name, f"stderr {p.stderr!r}"
     return name, None
 fs = sorted(glob.glob(D + "/run/*.opt") + glob.glob(D + "/fail/*.opt"))
-with ThreadPoolExecutor(os.cpu_count()) as ex: res = list(ex.map(one, fs))
+def safe(f):
+    try: return one(f)
+    except Exception as e: return os.path.relpath(f, D), f"{type(e).__name__}: {str(e)[:300]}"
+with ThreadPoolExecutor(os.cpu_count()) as ex: res = list(ex.map(safe, fs))
 bad = [r for r in res if r[1]]
 for n, e in bad: print(f"FAIL {n}: {e}")
 print(f"{len(res) - len(bad)}/{len(res)} tests pass"); sys.exit(bool(bad))
