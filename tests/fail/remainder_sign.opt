@@ -1,0 +1,5 @@
+//! error: E-PROOF
+//! says: cannot prove `prove` statement
+// -100 % 1000 is -100: the remainder can be as far from zero as the dividend.
+fn f(x: i64{-100..-98}, y: i64{1..}) -> i64{-100..1} { let r = x % y; prove r > -100; return r; }
+fn main() -> i32 { return i32(f(-100, 1000) + 100); }

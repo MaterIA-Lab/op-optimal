@@ -67,15 +67,17 @@ The prompts, skills, MCP servers and models used here are part of the research a
   - One line of work may take several sessions. Keep it on a `wip/<agent>/<slug>` branch, which does not merge by itself, with its state in the brief on that branch; do not merge half a feature or shrink it to fit a day.
   - A feature is finished when it is specified, its failure cases are tested, the fuzzer covers it, its effect is measured with repetitions and uncertainty, and no known soundness problem remains.
 - **Name.** The language is Optimal (Optimal Code); files end in `.opt`.
-- **Build and test** (all from the project root, about a minute in total):
+- **Build and test** (all from the project root, about six minutes in total on two cores):
 
   ```sh
   (cd compiler && cargo build --release && cargo test --release)
   python tests/run.py
   python tests/fuzz.py 6000        # optional second argument: first seed; use a new range each session
+  python tests/prove_fuzz.py 10000 # asks for proofs of false statements; the same arguments
   ```
 
-- **A fuzzer mismatch or an accepted unsafe program stops all other work.** `python tests/reduce.py SEED` shrinks one that involves the vectoriser. Add the shrunk program to `tests/`.
+- **A fuzzer mismatch or an accepted unsafe program stops all other work.** `python tests/reduce.py SEED` shrinks one that involves the vectoriser. Add the shrunk program to `tests/`. The same goes for a false statement that `prove_fuzz.py` gets accepted.
+- **After changing a rule that safety depends on**, add a fault for it to `tests/mutants.py` and check that the tests catch it (`python tests/mutants.py <name>`). A test in `tests/fail/` must say which message it expects (`//! says:`).
 - **No tools underneath.** The compiler has no dependencies and writes the binary itself. Do not add LLVM, an assembler, a linker or a crate. gcc, clang and rustc are only references in `bench/`.
 - **`compiler/src/kernel.rs` is the trusted proof checker.** Keep it small and independent of the prover. Changing it needs its own commit and explanation.
 - **Never recognise a benchmark.** Optimisations must be stated as general rules. The C and Rust references must stay as good as we can write them.

@@ -1,5 +1,5 @@
 //! Command line driver. Every command has a machine-readable form (`--json`).
-mod ast; mod elf; mod ir; mod kernel; mod opt; mod parse; mod prove; mod sema; mod vec; mod x64;
+mod ast; mod elf; mod ir; mod kernel; mod opt; mod parse; mod prove; mod regcheck; mod sema; mod vec; mod x64;
 use ast::Diag;
 use std::process::exit;
 
@@ -12,6 +12,7 @@ const HELP: &str = "optimal: compiler for the Optimal language (stage 0)
   optimal ir    FILE.opt                     print the optimised intermediate representation
 
   --no-vec   disable the loop vectoriser (for measurements and for finding compiler bugs)
+  --stress-alloc=N   place values in registers and memory at random, from seed N (for finding compiler bugs)
 ";
 fn js(s: &str) -> String { let mut o = String::from("\""); for c in s.chars() { match c { '"' => o += "\\\"", '\\' => o += "\\\\", '\n' => o += "\\n", c if (c as u32) < 32 => o += &format!("\\u{:04x}", c as u32), c => o.push(c) } } o + "\"" }
 
@@ -50,7 +51,10 @@ fn main() {
     opt::run(&mut m.fns, !args.iter().any(|a| a == "--no-vec"));
     if cmd == "ir" { for f in &m.fns { if !matches!(f.blocks[0].term, ir::Term::Dead) { print!("{}", f.dump()); } } return; }
     let msgs: Vec<String> = m.traps.iter().map(|t| format!("trap: {} failed at {}:{}:{}\n", t.what, if t.std { "std/core.opt" } else { file }, t.pos.line, t.pos.col)).collect();
-    let img = elf::image(&x64::module(&m.fns, main, &msgs, &m.strs));
+    let stress = args.iter().find_map(|a| a.strip_prefix("--stress-alloc=")).map_or(0, |n| n.parse().unwrap_or_else(|_| { eprint!("{HELP}"); exit(2) }));
+    // Never write a program that the checker rejects.
+    let code = x64::module(&m.fns, main, &msgs, &m.strs, stress).unwrap_or_else(|e| fail(file, &[Diag { code: "E-INTERNAL", pos: ast::Pos { line: 1, col: 1 }, msg: format!("compiler bug, nothing was written: {e}"), notes: vec![] }], json));
+    let img = elf::image(&code);
     let out = args.iter().position(|a| a == "-o").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| if cmd == "run" { format!("{}/optimal-run-{}", std::env::temp_dir().display(), std::process::id()) } else { file.trim_end_matches(".opt").to_string() });
     use std::os::unix::fs::PermissionsExt;
     if let Err(e) = std::fs::write(&out, &img).and_then(|_| std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o755))) { eprintln!("{out}: {e}"); exit(2); }

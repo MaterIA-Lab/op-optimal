@@ -1,4 +1,5 @@
 //! error: E-PROOF
+//! says: cannot prove index into `a` is below its length
 // `i < 5` holds only on the path that did not `continue`; the loop test must not use it.
 fn f(n: i64{0..100}, a: &[i64; 5]) -> i64 {
     var i: i64{0..101} = 0;

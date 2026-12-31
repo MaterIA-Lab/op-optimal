@@ -61,6 +61,8 @@ pub fn lower(prog: &Program) -> Result<Module, Vec<Diag>> {
     if errs.is_empty() { Ok(m) } else { Err(errs) }
 }
 
+/// Most parameters a function may have. The code generator passes some of them in a fixed area.
+pub const MAX_PARAMS: usize = 255;
 pub const BUILTINS: &[&str] = &["sqrt", "min", "max", "select", "sys_write", "sys_read", "clock_ns", "bits", "from_bits"];
 
 fn assigned(b: &[Stmt], out: &mut HashSet<String>) {
@@ -204,6 +206,7 @@ impl<'a> Cx<'a> {
     }
     fn func(&mut self) -> R<()> {
         let d = self.decl;
+        if d.params.len() > MAX_PARAMS { return err("E-TYPE", d.pos, format!("`{}` has {} parameters; the limit is {MAX_PARAMS}", d.name, d.params.len())); }
         // Scalars first, so array types can mention any scalar parameter.
         // The caller has proved or checked the contract, including its arithmetic.
         self.trust = true;
@@ -795,7 +798,8 @@ impl<'a> Cx<'a> {
                 let (z, w) = (self.int(0, t), self.int(bits - 1, t));
                 self.require(CC::Ge, y, z, "shift amount is not negative", pos)?;
                 self.require(CC::Le, y, w, "shift amount is below the bit width", pos)?;
-                let k = prove::as_const(&py);
+                // An amount outside the width always traps, so it teaches nothing about the result.
+                let k = prove::as_const(&py).filter(|k| (0..bits).contains(k));
                 if op == Shl {
                     let v = self.emit(Op::Bin(BO::Shl, x, y), t);
                     if let Some(k) = k { let (l, h) = (a << k.min(62), b << k.min(62)); if k <= 62 && l >= t.range().0 && h <= t.range().1 { let m = lin(&px, 1 << k, &Poly::new(), 0); self.note(v, m.unwrap_or(atom(v)), (l, h)); return Ok(v); } }

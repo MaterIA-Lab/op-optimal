@@ -1,3 +1,4 @@
 //! error: E-EFFECT
+//! says: `print` has effect `io`; declare it on `quiet`
 fn quiet() { print(_, "hi"); }
 fn main() -> i32 { return 0; }

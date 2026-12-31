@@ -7,12 +7,13 @@ exactly when the specification says so. Usage: fuzz.py [count] [first-seed]
 """
 import math, os, random, struct, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
-OPT = os.path.join(ROOT, "../compiler/target/release/optimal")
+OPT = os.environ.get("OPTIMAL") or os.path.join(ROOT, "../compiler/target/release/optimal")
 T = {f"{s}{b}": ((-(1 << b - 1), (1 << b - 1) - 1) if s == "i" else (0, (1 << b) - 1)) for s in "iu" for b in (8, 16, 32, 64)}
 
 class Trap(Exception): pass
 class Brk(Exception): pass
 class Cont(Exception): pass
+class Hang(Exception): pass
 def wrap(v, t):
     b = int(t[1:]); v &= (1 << b) - 1
     return v - (1 << b) if t[0] == "i" and v >> (b - 1) else v
@@ -127,6 +128,9 @@ class Gen:
             return f"{p}{n}[{i}] = {a};", g
         if s.arr and k < .82:
             q = r.random()
+            if q < .12: return s.fixed(ind)
+            if q < .16: return s.waits(ind)
+            if q < .2: return s.link(ind)
             if q < .3: return s.vloop(ind)
             if q < .65: return s.counted(ind)
             if q < .78: return s.floop(ind)
@@ -136,7 +140,11 @@ class Gen:
             c, fc = s.cond(2); a, fa = s.block(r.randint(1, 3), d - 1, ind + 1); b, fb = s.block(r.randint(0, 3), d - 1, ind + 1)
             return f"{p}if {c} {{\n{a}\n{p}}} else {{\n{b}\n{p}}}", lambda e: fa(e) if fc(e) else fb(e)
         if d > 0 and k < .96:
-            n = s.name(); lo, hi = r.randint(-3, 3), r.randint(-3, 12); s.vars[n] = "i64"; s.loop += 1
+            n = s.name(); lo, hi = r.randint(-3, 3), r.randint(-3, 12); t = "i64"; s.loop += 1
+            if r.random() < .4:
+                # Counters of every type, up to the last value the type has.
+                t = r.choice(list(T)); a, b = T[t]; lo = r.choice([a, 0, b - 6, max(a, -4)]); hi = max(a, min(b, lo + r.randint(-3, 12)))
+            s.vars[n] = t
             a, fa = s.block(r.randint(1, 4), d - 1, ind + 1); s.loop -= 1; del s.vars[n]
             def g(e):
                 for i in range(lo, hi):
@@ -144,7 +152,7 @@ class Gen:
                     try: fa(e)
                     except Cont: continue
                     except Brk: break
-            return f"{p}for {n} in {lo}..{hi} {{\n{a}\n{p}}}", g
+            return f"{p}for {n} in {t}({lo})..{t}({hi}) {{\n{a}\n{p}}}", g
         if s.loop:
             c, fc = s.cond(1); w = r.choice(["break", "continue"])
             def g(e):
@@ -164,6 +172,9 @@ class Gen:
             u = r.choice([x for x in ("u8", "i32", "u32") if x != t] or ["i64"]); a, f = s.lane(u, v, d - 1); return f"{t}%({a})", lambda e: wrap(f(e), t)
         a, fa = s.lane(t, v, d - 1)
         if k < .35: c = r.randrange(int(t[1:])); L = r.random() < .5; return f"({a} {'<<' if L else '>>'} {t}({c}))", lambda e: wrap(fa(e) << c, t) if L else fa(e) >> c
+        if k < .45:
+            m = s.mixed(t, v, d, a, fa)
+            if m: return m
         b, fb = s.lane(t, v, d - 1)
         if k < .5: m = r.choice(["min", "max"]); return f"{m}({a}, {b})", lambda e: (min if m == "min" else max)(fa(e), fb(e))
         if k < .6:
@@ -175,11 +186,69 @@ class Gen:
         def f(e):
             x, y = fa(e), fb(e); return wrap({"+%": x + y, "-%": x - y, "*%": x * y, "&": x & y, "|": x | y, "^": x ^ y}[o], t)
         return f"({a} {o} {b})", f
+    def mixed(s, t, v, d, a, fa):
+        """Two element types compared after widening, against another array or a wide number."""
+        import operator as O
+        r = s.r; of = lambda ts: [n for n, (u, _) in s.arr.items() if u in ts]
+        left = of(("i32", "u8", "i8")) or of(("i64", "u32", "i16", "u16"))
+        if not left: return None
+        q = r.choice(left); x, fx = s.lane(t, v, d - 1)
+        o, g = r.choice([("<", O.lt), ("<=", O.le), (">", O.gt), (">=", O.ge), ("==", O.eq), ("!=", O.ne)])
+        right = of(("u32",) if r.random() < .7 else ("i32", "u8", "i8", "u16", "i64"))
+        if right and r.random() < .6: n = r.choice(right); z, fz = f"i64({n}[{v}])", lambda e: e[n][e[v]]
+        else: c = r.choice([5, -5, 1 << 31, (1 << 31) - 1, 1 << 32, 1 << 40, -(1 << 31), -(1 << 33), (1 << 32) + 5]); z, fz = f"i64({c})", lambda e: c
+        return f"select(i64({q}[{v}]) {o} {z}, {x}, {a})", lambda e: fx(e) if g(e[q][e[v]], fz(e)) else fa(e)
+    def far(s):
+        """An index no loop changes: often valid, sometimes far outside every array."""
+        a, f = s.knob(); c = s.r.choice([1, 1, 1000003, 1 << 33]); return f"{a} * {c}", lambda e: f(e) * c
+    def fixed(s, ind):
+        """Reads at an index the loop does not change, behind a guard, beside stores and calls."""
+        r = s.r; p = "    " * ind; k, v, x = s.name(), s.name(), s.name(); K, fk = s.far(); lo, hi = s.bounds()
+        n = r.choice(list(s.arr)); t = s.arr[n][0]; m = r.choice([n, r.choice(list(s.arr))]); a, f = s.lane(s.arr[m][0], v, 1)
+        steps = [(f"if {k} < 64 {{ {x} = {x} +% {n}[{k}]; }}", lambda e: e.__setitem__(x, wrap(e[x] + e[n][e[k]], t)) if e[k] < 64 else None)]
+        if r.random() < .3: steps[0] = (f"{x} = {x} +% {n}[{k} & 63];", lambda e: e.__setitem__(x, wrap(e[x] + e[n][e[k] & 63], t)))
+        if r.random() < .6: steps.append((f"{m}[{v}] = {a};", lambda e: e[m].__setitem__(e[v], f(e))))
+        if r.random() < .4: steps.append(s.recursive())
+        if r.random() < .5: steps.append(steps[0])
+        r.shuffle(steps); q = "print_u64(u64" if t[0] == "u" else "print_i64(i64"
+        def g(e):
+            e[k] = fk(e); e[x] = 0
+            for i in range(lo[1](e), hi[1](e)):
+                e[v] = i
+                for _, h in steps: h(e)
+            e["out"].append(str(e[x]))
+        body = "\n".join(f"{p}    {a}" for a, _ in steps)
+        return f"{p}let {k}: i64 = {K};\n{p}var {x}: {t} = 0;\n{p}for {v} in {lo[0]}..{hi[0]} {{\n{body}\n{p}}}\n{p}{q}({x})); newline();", g
+    def recursive(s):
+        """A call the compiler cannot inline, which changes an array."""
+        r = s.r; n = r.choice(s.base); t = s.arr[n][0]; d = r.randint(0, 3); name = f"rec_{n}"
+        if not any(x[0] == name for x in s.defs): s.defs.append((name, f"fn {name}(d: i64{{0..4}}, a: &mut [{t}; 64]) {{\n    if d > 0 {{ {name}(d - 1, &mut a); }}\n    a[d] = a[d] +% 3;\n}}\n", []))
+        def g(e):
+            for i in range(d + 1): e[n][i] = wrap(e[n][i] + 3, t)
+        return f"{name}({d}, &mut {n});", g
+    def link(s, ind):
+        """Stores into an array of valid indices, then uses an element as an index with no check."""
+        r = s.r; p = "    " * ind; i, fi = s.expr("i64", 1); a, f = s.expr("i64", 2); j, fj = s.expr("i64", 1); n = r.choice(list(s.arr)); t = s.arr[n][0]
+        q = "print_u64(u64" if t[0] == "u" else "print_i64(i64"
+        def g(e): x = fi(e) & 63; e["knob"][x] = f(e) & 63; e["out"].append(str(e[n][e["knob"][fj(e) & 63]]))
+        return f"{p}knob[{i} & 63] = {a} & 63;\n{p}{q}({n}[knob[{j} & 63]])); newline();", g
+    def waits(s, ind):
+        """A loop that ends only when the read behind it is valid; otherwise the program hangs."""
+        r = s.r; p = "    " * ind; k, j, w, x = s.name(), s.name(), s.name(), s.name(); K, fk = s.far(); n = r.choice(list(s.arr)); t = s.arr[n][0]
+        c = f" % {r.choice([4, 5, 8])}" if r.random() < .8 else ""; m = int(c[3:]) if c else 0
+        q = "print_u64(u64" if t[0] == "u" else "print_i64(i64"
+        def g(e):
+            e[k] = fk(e) % m if m else fk(e)
+            if e[k] >= 4: raise Hang()
+            e["out"].append(str(e[n][e[k]]))
+        return (f"{p}let {k}: i64 = {K}{c};\n{p}var {x}: {t} = 0;\n{p}for {j} in 0..2 {{\n{p}    var {w}: i64{{0..5}} = 0;\n"
+                f"{p}    while {w} <= {k} {{ if {w} < 4 {{ {w} = {w} + 1; }} }}\n{p}    {x} = {n}[{k}];\n{p}}}\n{p}{q}({x})); newline();"), g
     def vloop(s, ind):
         r = s.r; p = "    " * ind; v = s.name(); n = r.choice(list(s.arr)); t, L = s.arr[n]; lo, hi = r.randint(1, 9), r.randint(5, L - 2); a, f = s.lane(t, v, r.randint(0, 3))
         def g(e):
             for i in range(lo, hi): e[v] = i; e[n][i] = f(e)
-        return f"{p}for {v} in {lo}..{hi} {{ {n}[{v}] = {a}; }}", g
+        c = r.choice(["i64", "i64", *T])
+        return f"{p}for {v} in {c}({lo})..{c}({hi}) {{ {n}[{v}] = {a}; }}", g
     def knob(s):
         """A number the program only knows at run time, in 0..64."""
         j = s.r.randrange(64); return f"knob[{j}]", lambda e, j=j: e["knob"][j]
@@ -304,6 +373,7 @@ class Gen:
         try:
             run(env); [env["out"].extend(map(str, env[n])) for n in s.arr]; [env["out"].extend(map(fbits, env[n])) for n in s.floats]; rc = 0
         except Trap: rc = 101
+        except Hang: rc = "hangs"
         return src, "".join(x + "\n" for x in env["out"]), rc
 
 def one(seed):
@@ -311,12 +381,20 @@ def one(seed):
     src, out, rc = Gen(seed).program()
     with tempfile.TemporaryDirectory() as d:
         f = os.path.join(d, "f.opt"); open(f, "w").write(src)
-        try:
-            c = subprocess.run([OPT, "build", f, "-o", f[:-4]], capture_output=True, text=True, timeout=60)
-            if c.returncode: return seed, "compiler: " + c.stderr[:600], rc
-            p = subprocess.run([f[:-4]], capture_output=True, text=True, timeout=10)
-        except subprocess.TimeoutExpired: return seed, "timeout", rc
-    if (p.stdout, p.returncode) != (out, rc): return seed, f"expected rc={rc} {out[-200:]!r}\n got rc={p.returncode} {p.stdout[-200:]!r} {p.stderr!r}", rc
+        # Second build: values placed at random, to reach register and spill combinations that
+        # ordinary allocation rarely produces.
+        for extra in ([], [f"--stress-alloc={seed + 1}"]):
+            how = " ".join(["", *extra])
+            try:
+                c = subprocess.run([OPT, "build", f, "-o", f[:-4], *extra], capture_output=True, text=True, timeout=60)
+                if c.returncode: return seed, f"compiler{how}: " + c.stderr[:600], rc
+                got = subprocess.run([f[:-4]], capture_output=True, text=True, timeout=.7 if rc == "hangs" else 10)
+            except subprocess.TimeoutExpired as x:
+                # The output before the endless loop must be complete, and nothing may follow it.
+                if rc == "hangs" and len(x.cmd) == 1 and (x.stdout or b"").decode() == out: continue
+                return seed, f"timeout{how}: {(x.stdout or b'')[-200:]!r}", rc
+            p = got
+            if (p.stdout, p.returncode) != (out, rc): return seed, f"{how} expected rc={rc} {out[-200:]!r}\n got rc={p.returncode} {p.stdout[-200:]!r} {p.stderr!r}", rc
     return seed, None, rc
 if __name__ == "__main__":
     from multiprocessing import Pool
@@ -324,4 +402,4 @@ if __name__ == "__main__":
     with Pool(os.cpu_count()) as pool: res = pool.map(one, range(first, first + n), chunksize=16)
     bad = [r for r in res if r[1]]
     for s, e, _ in bad[:5]: print(f"--- seed {s}: {e}")
-    print(f"{n} programs, {sum(r[2] == 101 for r in res)} must trap, {len(bad)} mismatches"); sys.exit(bool(bad))
+    print(f"{n} programs, {sum(r[2] == 101 for r in res)} must trap, {sum(r[2] == 'hangs' for r in res)} must hang, {len(bad)} mismatches"); sys.exit(bool(bad))

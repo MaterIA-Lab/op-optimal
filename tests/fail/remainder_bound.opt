@@ -1,0 +1,5 @@
+//! error: E-PROOF
+//! says: cannot prove `prove` statement
+// 9 % 10 is 9: the remainder can be one less than the largest divisor.
+fn f(x: i64{0..1000}, y: i64{1..11}) -> i64 { let r = x % y; prove r < 9; return r; }
+fn main() -> i32 { return 0; }
