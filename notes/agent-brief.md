@@ -44,7 +44,7 @@ Same algorithm, same input, same checksum. Kernel time only, one pinned core, in
 ## Environment and harness notes
 
 - Host `cloud-xeon-2.1` is shared and noisy: up to 15% between processes, sometimes far more. Under 10% is undecided.
-- `tests/fuzz.py N FIRST_SEED`: 6,000 programs take about 4.5 minutes on 2 cores (each is built twice). Seeds used: up to 7206000, 1000000000 to 1400006000, and 202612310000 to 202612316000. A single call over 10 minutes is killed here: run in blocks of 6,000. `OPTIMAL=path` makes every test use another compiler.
+- `tests/fuzz.py N FIRST_SEED`: 6,000 programs take about 4.5 minutes on 2 cores (each is built twice). Seeds used: up to 7206000, 1000000000 to 1500006000, and 202612310000 to 202612316000. A single call over 10 minutes is killed here: run in blocks of 6,000. `OPTIMAL=path` makes every test use another compiler.
 - `tests/prove_fuzz.py N FIRST_SEED`: 20,000 functions take under 2 minutes. Seeds used: 0 to 1060000, 5000000 to 9004000, 70000000 to 70003000, 200000000 to 200020000, 300000000 to 300060000; CI uses run number × 5000. Seeds before 2026-12-31 08:00 do not reproduce (set order).
 - `tests/mutants.py [name] [N]`: about 25 seconds per fault, 25 minutes for all; run it in the background. A broken program may print without end and use up the memory; the kernel then kills it.
 - `--stress-alloc=N` places values at random; use it when a bug may depend on registers.

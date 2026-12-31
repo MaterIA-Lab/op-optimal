@@ -119,7 +119,7 @@ fn folded(f: &Func, order: &[B]) -> Vec<bool> {
         Op::Cmp(..) => uses[i] == good[i],
         Op::FCmp(c, ..) => !matches!(c, CC::Eq | CC::Ne) && uses[i] == good[i],
         // Address offset: x + small constant, used only as an index.
-        Op::Bin(BO::Add, _, k) => uses[i] == good[i] && matches!(f.ops[*k as usize], Op::CI(c) if c.abs() < 1 << 24),
+        Op::Bin(BO::Add, _, k) => uses[i] == good[i] && matches!(f.ops[*k as usize], Op::CI(c) if c.unsigned_abs() < 1 << 24),
         _ => false,
     }; } }
     fold

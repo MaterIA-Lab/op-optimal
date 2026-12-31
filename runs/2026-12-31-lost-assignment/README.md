@@ -28,3 +28,8 @@ Proofs and generated code used the same old value, so the result was wrong but n
 - **Found by** `prove_fuzz.py` in CI: 1 of 46,151 statements. It needed luck. The differential fuzzer never wrote the shape; now it does.
 - **The seed did not reproduce it** at first: the generator iterated over a Python set, whose order changes between processes. It is deterministic now.
 - **After the fix:** 6,000 programs built twice with no mismatch (seed 1400000000), 556,887 false statements with none accepted (seed 300000000), and a fault in `mutants.py` that the tests catch. Test: `tests/run/same_assignment.opt`.
+
+## Also that day
+
+- **A compiler crash:** an address offset of the smallest `i64` stopped the compiler with an internal error (nothing was written). CI found it with the differential fuzzer, seed 28984. The author had seen the line during the audit and judged it unreachable without testing. Test: `tests/run/smallest_offset.opt`; 6,000 more programs matched after the fix (seed 1500000000).
+- **Conflict marks reached main** in `AGENTS.md` and `ROADMAP.md`, because a merge was committed by a script that did not look at its result. `tests/run.py` now rejects them.

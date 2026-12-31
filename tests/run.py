@@ -21,6 +21,9 @@ def one(f):
         if p.stdout.rstrip("\n") != h["out"]: return name, f"wanted {h['out']!r}, got {p.stdout!r}"
         if h.get("err", "") not in p.stderr: return name, f"stderr {p.stderr!r}"
     return name, None
+# A merge that was committed without being resolved.
+for m in glob.glob(D + "/../*.md") + glob.glob(D + "/../[!l]*/**/*.md", recursive=True):
+    if re.search(r"^(<{7}|>{7}) ", open(m).read(), re.M): sys.exit(f"{m}: unresolved merge conflict")
 fs = sorted(glob.glob(D + "/run/*.opt") + glob.glob(D + "/fail/*.opt"))
 def safe(f):
     try: return one(f)
