@@ -87,6 +87,8 @@ struct RtL { clock: usize, alloc: usize }
 pub const BSS: i32 = 0x20000000;
 const ARENA_CUR: i32 = BSS; const ARENA_END: i32 = BSS + 8; const ARENA_HIGH: i32 = BSS + 16; const ARGS: i32 = BSS + 64;
 pub const BSS_SIZE: u64 = 4096;
+// Every parameter that finds no register gets 8 bytes at ARGS, counted from 1.
+const _: () = assert!((ARGS - BSS) as u64 + 8 * (crate::sema::MAX_PARAMS as u64 + 1) <= BSS_SIZE);
 
 fn cc(c: CC) -> u8 { match c { CC::Eq => 4, CC::Ne => 5, CC::Lt => 12, CC::Ge => 13, CC::Le => 14, CC::Gt => 15, CC::B => 2, CC::Ae => 3, CC::Be => 6, CC::A => 7 } }
 fn isx(p: P) -> bool { p.float() }

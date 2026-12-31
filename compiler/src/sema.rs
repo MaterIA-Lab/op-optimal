@@ -61,6 +61,8 @@ pub fn lower(prog: &Program) -> Result<Module, Vec<Diag>> {
     if errs.is_empty() { Ok(m) } else { Err(errs) }
 }
 
+/// Most parameters a function may have. The code generator passes some of them in a fixed area.
+pub const MAX_PARAMS: usize = 255;
 pub const BUILTINS: &[&str] = &["sqrt", "min", "max", "select", "sys_write", "sys_read", "clock_ns", "bits", "from_bits"];
 
 fn assigned(b: &[Stmt], out: &mut HashSet<String>) {
@@ -204,6 +206,7 @@ impl<'a> Cx<'a> {
     }
     fn func(&mut self) -> R<()> {
         let d = self.decl;
+        if d.params.len() > MAX_PARAMS { return err("E-TYPE", d.pos, format!("`{}` has {} parameters; the limit is {MAX_PARAMS}", d.name, d.params.len())); }
         // Scalars first, so array types can mention any scalar parameter.
         // The caller has proved or checked the contract, including its arithmetic.
         self.trust = true;

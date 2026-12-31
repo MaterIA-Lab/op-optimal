@@ -140,7 +140,11 @@ class Gen:
             c, fc = s.cond(2); a, fa = s.block(r.randint(1, 3), d - 1, ind + 1); b, fb = s.block(r.randint(0, 3), d - 1, ind + 1)
             return f"{p}if {c} {{\n{a}\n{p}}} else {{\n{b}\n{p}}}", lambda e: fa(e) if fc(e) else fb(e)
         if d > 0 and k < .96:
-            n = s.name(); lo, hi = r.randint(-3, 3), r.randint(-3, 12); s.vars[n] = "i64"; s.loop += 1
+            n = s.name(); lo, hi = r.randint(-3, 3), r.randint(-3, 12); t = "i64"; s.loop += 1
+            if r.random() < .4:
+                # Counters of every type, up to the last value the type has.
+                t = r.choice(list(T)); a, b = T[t]; lo = r.choice([a, 0, b - 6, max(a, -4)]); hi = max(a, min(b, lo + r.randint(-3, 12)))
+            s.vars[n] = t
             a, fa = s.block(r.randint(1, 4), d - 1, ind + 1); s.loop -= 1; del s.vars[n]
             def g(e):
                 for i in range(lo, hi):
@@ -148,7 +152,7 @@ class Gen:
                     try: fa(e)
                     except Cont: continue
                     except Brk: break
-            return f"{p}for {n} in {lo}..{hi} {{\n{a}\n{p}}}", g
+            return f"{p}for {n} in {t}({lo})..{t}({hi}) {{\n{a}\n{p}}}", g
         if s.loop:
             c, fc = s.cond(1); w = r.choice(["break", "continue"])
             def g(e):
@@ -243,7 +247,8 @@ class Gen:
         r = s.r; p = "    " * ind; v = s.name(); n = r.choice(list(s.arr)); t, L = s.arr[n]; lo, hi = r.randint(1, 9), r.randint(5, L - 2); a, f = s.lane(t, v, r.randint(0, 3))
         def g(e):
             for i in range(lo, hi): e[v] = i; e[n][i] = f(e)
-        return f"{p}for {v} in {lo}..{hi} {{ {n}[{v}] = {a}; }}", g
+        c = r.choice(["i64", "i64", *T])
+        return f"{p}for {v} in {c}({lo})..{c}({hi}) {{ {n}[{v}] = {a}; }}", g
     def knob(s):
         """A number the program only knows at run time, in 0..64."""
         j = s.r.randrange(64); return f"knob[{j}]", lambda e, j=j: e["knob"][j]
