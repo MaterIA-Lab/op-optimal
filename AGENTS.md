@@ -66,6 +66,14 @@ The prompts, skills, MCP servers and models used here are part of the research a
   - Compare at least two designs for anything that shapes the language, the IR or the memory model, and record why the chosen one won. Replace earlier work when a better design needs it.
   - One line of work may take several sessions. Keep it on a `wip/<agent>/<slug>` branch, which does not merge by itself, with its state in the brief on that branch; do not merge half a feature or shrink it to fit a day.
   - A feature is finished when it is specified, its failure cases are tested, the fuzzer covers it, its effect is measured with repetitions and uncertainty, and no known soundness problem remains.
+- **AI agents are the users** (owner's rule, 2026-12-31). Syntax, commands, errors and reports must be as comfortable, explicit and unambiguous as possible for an AI. Length is not a cost; ambiguity is.
+  - One way to write each thing, and one meaning for each symbol. Nothing implicit that changes behaviour or cost.
+  - An error says what is wrong, where, what was known and how to fix it, also as JSON.
+  - Judge a design by evidence where possible: write the same programs in each candidate and count the mistakes. Record the mistakes you make yourself while writing Optimal.
+- **Beating C and Rust comes first** (owner's rule, 2026-12-31). At least equal them, and beat them where possible.
+  - Start from what already works in C and Rust (data structures, layouts, idioms), then improve on it. Depart from it only for a stated reason.
+  - Use the explicitness an AI can afford: ask for facts a person would not bother to write, and turn each one into better machine code. A fact that neither improves the code nor the safety should not be asked for.
+  - This does not relax any safety rule: a mismatch or an unsafe program still stops all other work.
 - **Name.** The language is Optimal (Optimal Code); files end in `.opt`.
 - **Build and test** (all from the project root, about six minutes in total on two cores):
 
