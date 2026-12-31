@@ -93,17 +93,19 @@ Running out of arena memory also stops the program with a trap, with or without 
 
 ## Compiler
 
-`parse → sema (types, obligations, SSA) → opt (inline, value numbering, loop-invariant motion, vectorise) → x64 (registers, check of the registers, encoding) → elf`. It writes machine code and the ELF file itself: no LLVM, C compiler, assembler, linker or libc. Stage 0 is written in Rust with no dependencies.
+`parse → sema (types, obligations, SSA) → opt (inline, value numbering, loop-invariant motion, vectorise, reorder chains) → x64 (registers, check of the registers, encoding) → elf`. It writes machine code and the ELF file itself: no LLVM, C compiler, assembler, linker or libc. Stage 0 is written in Rust with no dependencies.
 
 The target is Linux on x86-64-v3 (AVX2, BMI2).
 
 The vectoriser computes innermost loops in lanes of 8, 16, 32 or 64 bits, the narrowest in which every result is identical to the one the written types give ([how](notes/design/narrow-lanes.md)). This changes speed, never a value.
+
+Chains of `+%`, `&`, `|` or `^` may be computed in another order, because the result is the same in every order. Floating-point operations are never reordered ([how](notes/design/scalar-selection.md)).
 
 ## Trust
 
 What "proved" rests on today, stated plainly:
 
 - The **prover is not trusted**. It searches for a certificate, and `compiler/src/kernel.rs` (82 lines, independent arithmetic) re-checks every one.
-- The **register allocator is not trusted**. `compiler/src/regcheck.rs` (99 lines, no shared logic) follows what every register and stack slot holds on every path, and nothing is written unless each read finds its value.
+- The **register allocator is not trusted**. `compiler/src/regcheck.rs` (110 lines, no shared logic) follows what every register and stack slot holds on every path, and nothing is written unless each read finds its value. It also checks that no write or call comes between a load and the instruction it was moved into.
 - **Still trusted, not verified:** the translation from source to obligations and facts (`sema.rs`), every optimisation, instruction encoding, the register checker itself, and the Rust compiler that builds stage 0. A bug there can break safety. Tests, a differential fuzzer and a fuzzer that asks for proofs of false statements look for such bugs; they do not prove their absence.
 - Running out of stack is not checked.

@@ -5,7 +5,7 @@ Order matters more than dates. Each milestone has an exit test, and the next one
 | # | Milestone | Exit test | State |
 |---|---|---|---|
 | 0 | Core: types with ranges, proofs, regions, native code | Six kernels build with no run-time checks in the kernel; fuzzer finds no mismatch in 5,000 programs | reached 2026-12-30 |
-| 1 | Code quality | Geometric mean at least 1.00× the fastest of gcc, clang and Rust on the kernel set, same algorithm | 1.00× [0.99, 1.01] on one host; sieve 0.89× and spmv 0.88× are under the 0.90× floor of [GOAL.md](GOAL.md) |
+| 1 | Code quality | Geometric mean at least 1.00× the fastest of gcc, clang and Rust on the kernel set, same algorithm | 1.01× [1.00, 1.01] on one host, where matmul (0.88×) is under the 0.90× floor of [GOAL.md](GOAL.md). On an earlier host, with an older compiler: 1.00×, with sieve 0.89× and spmv 0.88× under it |
 | 2 | **First demo: image pipeline**, native and browser | One source, two targets, identical pixels; the compiler fuses stages and reuses buffers by itself and prints why each step is valid; compared with Halide | next after 1 |
 | 3 | Data and concurrency | Structs, layout chosen by the compiler, parallel loops with proved independence, `effects` with a memory limit | |
 | 4 | CPU renderer | Same image as a reference renderer; rays per second against Embree | |
@@ -24,9 +24,9 @@ Order by the measured gap to the fastest of gcc, clang and Rust (owner's priorit
    - Done: the benchmark reports confidence intervals and peak memory.
    - Done: `sema.rs`, the vectoriser and the register allocator audited ([design](notes/design/checking-the-compiler.md)). Every allocation is now checked. Not done: checking each optimisation.
 1. Done (2026-12-31): **narrow lanes** ([design](notes/design/narrow-lanes.md)). Blur went from 0.60× to 1.32× of the fastest reference on one host. Left: ranges from range types, division by a constant in vectors.
-2. **SHA-256:** 0.91× against gcc. Study the round's instruction selection and scheduling (`andn`, `lea`, register moves).
-3. **Sparse product:** 0.88× against clang. Look at the short inner loop.
-   **Sieve:** 0.89× against Rust. Its time moves by up to 5% with where the code is placed; study loop alignment first.
+2. **Unrolling.** Measured gaps on `cloud-xeon-2.6-2c`: matmul 0.88× (Rust and clang unroll its vector loop), SHA-256 0.95× (register copies as its eight values rotate). One general rule for both: unroll innermost loops, by the period of the rotation when values rotate. Instruction selection for SHA-256 is done ([design](notes/design/scalar-selection.md)): 1.26 to 1.02 ms.
+3. **Sparse product:** 0.88× against clang on one host, 0.99× on another. Look at the short inner loop.
+   **Sieve:** 0.89× against Rust on one host, 0.97× on another. Its time moves by up to 5% with where the code is placed; study loop alignment first.
 4. **Reductions.** Implement `+~`, then vectorise sums. Compare with C under the same permission (`-fassociative-math`).
 5. **WebAssembly back end**, from the same SSA.
 6. **Stage fusion**, at a level above SSA, where loops and arrays are still visible.
@@ -36,6 +36,7 @@ Order by the measured gap to the fastest of gcc, clang and Rust (owner's priorit
    - A fact that holds on both sides of an `if` is lost after it, so `if p { count = count + 1; }` breaks a loop invariant that is true. An ordinary program should not need `select` for this.
    - An `E-PROOF` note uses one name for the values before and after an assignment, so it can say "needed: count >= 0" and "known: count >= 0" at once.
 10. **Tools for agents, first version:** see idea 4 in [notes/ideas.md](notes/ideas.md). It pays for itself early, because the speed work above needs the same measurements.
+11. **Compile time.** An expression of 1,000 terms with 2,000 loads takes 18 s to build (before and after the 2026-12-31 selection work). Find which step is quadratic.
 
 ## Principles
 

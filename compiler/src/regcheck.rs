@@ -59,16 +59,27 @@ pub fn check(f: &Func, order: &[B], a: &Allocation) -> Result<(), String> {
     };
     // One pass over a block. `strict` reports bad reads; before the fixed point they mean nothing.
     let run = |b: B, st: &mut Vec<V>, strict: bool| -> Result<(), String> {
+        // Loads left to the instruction that uses them, while memory is as it was where they stand.
+        let mut fresh: Vec<V> = vec![];
+        let late = |fresh: &[V], us: Vec<V>| -> Result<(), String> {
+            let mut todo = us;
+            while let Some(x) = todo.pop() { if a.fold[x as usize] {
+                if matches!(f.ops[x as usize], Op::Load(..) | Op::VLoad(..)) && !fresh.contains(&x) { return Err(format!("the load v{x} is done after a write, or in another block")); }
+                todo.extend(f.ops[x as usize].uses());
+            } }
+            Ok(())
+        };
         for &v in &f.blocks[b].ins {
-            if a.fold[v as usize] { continue; }
             let o = &f.ops[v as usize];
-            if strict { for u in o.uses() { read(st, u, &format!("v{v}"))?; } }
+            if a.fold[v as usize] { if matches!(o, Op::Load(..) | Op::VLoad(..)) { fresh.push(v); } continue; }
+            if strict { late(&fresh, o.uses())?; for u in o.uses() { read(st, u, &format!("v{v}"))?; } }
+            if matches!(o, Op::Store(..) | Op::VStore(..) | Op::Call(..) | Op::Rt(..)) { fresh.clear(); }
             if matches!(o, Op::Call(..) | Op::Rt(Rt::Write | Rt::Read | Rt::Clock | Rt::Alloc, ..)) {
                 for r in 0..SLOTS { if r >= 16 || !CALLEE.contains(&(r as u8)) { st[r] = NOTHING; } }
             }
             if !matches!(o, Op::Store(..) | Op::VStore(..) | Op::Check(..) | Op::Rt(Rt::Reset, ..)) { define(st, &[v])?; }
         }
-        if strict { for u in f.blocks[b].term.uses() { read(st, u, &format!("the end of b{b}"))?; } }
+        if strict { late(&fresh, f.blocks[b].term.uses())?; for u in f.blocks[b].term.uses() { read(st, u, &format!("the end of b{b}"))?; } }
         Ok(())
     };
     let n = SLOTS + (a.frame.max(0) as usize).div_ceil(8);

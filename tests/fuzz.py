@@ -129,6 +129,7 @@ class Gen:
         if s.arr and k < .82:
             q = r.random()
             if r.random() < .15: return s.narrow(ind)
+            if r.random() < .2: return s.chain(ind)
             if q < .12: return s.fixed(ind)
             if q < .16: return s.waits(ind)
             if q < .2: return s.link(ind)
@@ -425,6 +426,70 @@ class Gen:
             x = 0
             for i in range(N): x = (x * 1000003 + out[i] + second[i] * 31) % (1 << 64)
             e["out"].append(str(x))
+        return text, g
+    def chain(s, ind):
+        """A loop that carries several values and mixes them in long chains of one operation, as hash
+        functions do, with stores, comparisons between elements and float sums in between."""
+        import operator as O
+        r = s.r; p = "    " * ind; v = s.name(); lo, hi = s.bounds(); As = list(s.arr); t = r.choice(["u32", "u32", "u64", s.arr[r.choice(As)][0], r.choice(list(T))])
+        same = [n for n in As if s.arr[n][0] == t]; state = [s.name() for _ in range(r.randint(2, 6))]; ones = T[t][1] if t[0] == "u" else -1
+        def element():
+            if not same: return None
+            n = r.choice(same); c = r.choice([0, 0, 1, 2, -1]); return f"{n}[{v} {'+' if c >= 0 else '-'} {abs(c)}]", lambda e: e[n][e[v] + c]
+        # Elements read first and used later, maybe after a store to the same place.
+        held = [(s.name(), element()) for _ in range(r.randint(0, 2)) if same]
+        def leaf(d):
+            k = r.random()
+            if held and k > .93: n = r.choice(held)[0]; return n, lambda e: e[n]
+            if d and k < .45: return tree(d - 1)
+            if k < .6:
+                x, f = leaf(0); m = ones if r.random() < .8 else r.choice([T[t][1] >> 1, min(255, T[t][1]), 1]); return f"({x} ^ {t}({m}))", lambda e: wrap(f(e) ^ m, t)
+            if k < .7:
+                x, f = leaf(0); c = r.randrange(int(t[1:])); return f"({x} >> {t}({c}))", lambda e: f(e) >> c
+            if k < .85 and same: return element()
+            if k < .9: return s.lit(t)
+            n = r.choice(state); return n, lambda e: e[n]
+        def tree(d):
+            o = r.choice(["+%", "+%", "&", "|", "^", "^", "-%"]); g = {"+%": O.add, "-%": O.sub, "&": O.and_, "|": O.or_, "^": O.xor}[o]
+            xs = [leaf(d) for _ in range(r.randint(2, 6))]
+            if r.random() < .4:
+                # Two operands that share a factor, in either position. Sums do not distribute.
+                i = "&" if o != "&" else "|"; h = O.and_ if i == "&" else O.or_; k = leaf(0)
+                for _ in range(2):
+                    x = leaf(0); a, b = (k, x) if r.random() < .5 else (x, k)
+                    xs.append((f"({a[0]} {i} {b[0]})", lambda e, a=a, b=b: h(a[1](e), b[1](e))))
+                r.shuffle(xs)
+            while len(xs) > 1:
+                i = r.randrange(len(xs) - 1) if r.random() < .3 else 0; (a, fa), (b, fb) = xs[i], xs.pop(i + 1)
+                xs[i] = f"({a} {o} {b})", lambda e, fa=fa, fb=fb: wrap(g(fa(e), fb(e)), t)
+            return xs[0]
+        steps, new, x = [], s.name(), s.name(); a, f = tree(2); ft = r.choice(["f32", "f64"])
+        steps.append((f"let {new} = {a};", lambda e: e.__setitem__(new, f(e))))
+        for _ in range(r.randint(0, 3)):
+            k = r.random(); (y, fy), n = tree(1), r.choice(state); at = r.randint(0, len(steps))
+            if k < .4 and same: m = r.choice(same); steps.insert(at, (f"{m}[{v}] = {y};", lambda e, m=m, fy=fy: e[m].__setitem__(e[v], fy(e))))
+            elif k < .75:
+                o, g = r.choice([("<", O.lt), ("<=", O.le), (">", O.gt), (">=", O.ge), ("==", O.eq), ("!=", O.ne)])
+                (a, fa), (b, fb) = element() or leaf(0), (element() if r.random() < .5 else None) or leaf(0)
+                steps.insert(at, (f"if {a} {o} {b} {{ {n} = {y}; }}", lambda e, g=g, fa=fa, fb=fb, n=n, fy=fy: e.__setitem__(n, fy(e)) if g(fa(e), fb(e)) else None))
+            else:
+                a, fa = s.fexpr(ft, v, 1); o, g = r.choice([("<", O.lt), ("<=", O.le), (">", O.gt), (">=", O.ge)])
+                l, m, fl, fm = (a, x, fa, lambda e: e[x]) if r.random() < .5 else (x, a, lambda e: e[x], fa)
+                steps.insert(at, (f"if {l} {o} {m} {{ {n} = {y}; }}", lambda e, g=g, fl=fl, fm=fm, n=n, fy=fy: e.__setitem__(n, fy(e)) if g(fl(e), fm(e)) else None))
+        for n, (y, fy) in held: steps.insert(0, (f"let {n} = {y};", lambda e, n=n, fy=fy: e.__setitem__(n, fy(e))))
+        a, fx = s.fexpr(ft, v, 1); o = r.choice(["+", "-", "*"]); steps.append((f"{x} = {x} {o} {a};", lambda e: e.__setitem__(x, fop(o, e[x], fx(e), ft))))
+        for i in range(len(state) - 1, 0, -1): steps.append((f"{state[i]} = {state[i - 1]};", lambda e, i=i: e.__setitem__(state[i], e[state[i - 1]])))
+        steps.append((f"{state[0]} = {new};", lambda e: e.__setitem__(state[0], e[new])))
+        inits = [s.lit(t) for _ in state]; q = "print_u64(u64" if t[0] == "u" else "print_i64(i64"
+        text = "".join(f"{p}var {n}: {t} = {c};\n" for n, (c, _) in zip(state, inits)) + f"{p}var {x}: {ft} = {ft}(1.0);\n{p}for {v} in {lo[0]}..{hi[0]} {{\n" + "".join(f"{p}    {a}\n" for a, _ in steps) + f"{p}}}"
+        text += "".join(f"\n{p}{q}({n})); newline();" for n in state) + f"\n{p}if {x} != {x} {{ print(_, \"nan\"); }} else {{ print_u64(bits(f64({x}))); }} newline();"
+        def g(e):
+            for n, (_, c) in zip(state, inits): e[n] = c(e)
+            e[x] = 1.0
+            for i in range(lo[1](e), hi[1](e)):
+                e[v] = i
+                for _, h in steps: h(e)
+            e["out"] += [str(e[n]) for n in state] + [fbits(e[x])]
         return text, g
     def region(s, d, ind):
         """A nested region with its own array, which must start zeroed even in reused memory."""
