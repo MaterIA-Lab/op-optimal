@@ -1,6 +1,9 @@
 //! Minimal static ELF64 writer: one read-execute segment, one zero-filled read-write segment.
 pub const BASE: u64 = 0x400000;
-pub const HDR: u64 = 64 + 56 * 3;
+/// Where the code starts in the file and after BASE. The headers take 232 bytes; the rest is
+/// padding, so that what is aligned to 16 inside the code is aligned in memory too.
+pub const HDR: u64 = 240;
+const _: () = assert!(HDR >= 64 + 56 * 3 && HDR % 16 == 0);
 pub fn image(code: &[u8]) -> Vec<u8> {
     let mut o = vec![0x7F, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     let w = |o: &mut Vec<u8>, v: u64, n: usize| o.extend(&v.to_le_bytes()[..n]);
@@ -11,6 +14,7 @@ pub fn image(code: &[u8]) -> Vec<u8> {
         [1, 6, 0, crate::x64::BSS as u64, crate::x64::BSS as u64, 0, crate::x64::BSS_SIZE, 4096],
         [0x6474e551, 6, 0, 0, 0, 0, 0, 16], // PT_GNU_STACK: no executable stack
     ] { w(&mut o, ph[0], 4); w(&mut o, ph[1], 4); for v in &ph[2..] { w(&mut o, *v, 8); } }
+    o.resize(HDR as usize, 0);
     o.extend(code);
     o
 }

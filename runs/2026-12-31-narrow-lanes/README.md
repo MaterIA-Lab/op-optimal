@@ -46,7 +46,7 @@ Geometric mean: **1.000× [0.988, 1.006]**, before 0.880× [0.873, 0.888]. The i
 
 ### Sieve is 3.5% slower
 
-Its only change is the new epilogue after the loop that clears the array, which never runs there (2,000,000 is a multiple of 32) but moves the later loops by 160 bytes. Padding the **old** compiler's binary by 0, 32, 160 or 192 bytes, 8 interleaved runs each, gave medians from 6.3 to 6.7 ms, with the new compiler at 6.7 ms. So the difference is inside what code placement alone does. Loop heads are already aligned to 32 bytes.
+Its only change is the new epilogue after the loop that clears the array, which never runs there (2,000,000 is a multiple of 32) but moves the later loops by 160 bytes. Padding the **old** compiler's binary by 0, 32, 160 or 192 bytes, 8 interleaved runs each, gave medians from 6.3 to 6.7 ms, with the new compiler at 6.7 ms. So the difference is inside what code placement alone does. Loop heads are already aligned to 32 bytes. *(Correction, same day: they were not. The header put them 8 bytes off in memory, and aligning them for real changes nothing: [code placement](../2026-12-31-code-placement/README.md).)*
 
 ### Is the C blur as good as we can write it?
 

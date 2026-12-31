@@ -230,6 +230,38 @@
       "how_es": "Dos sesiones escribieron la misma optimización sin saberlo. Al juntar los generadores de programas al azar de ambas y pasarlos por el compilador publicado salieron formas que ninguna había probado, y dos programas imprimieron números incorrectos.",
       "compared_with_es": "El compilador anterior a la optimización, la segunda versión independiente y un intérprete sencillo que calcula la respuesta correcta. Los tres coincidían frente al compilador publicado.",
       "faster_where_es": "No se midió ningún tiempo. Es la corrección de resultados incorrectos, no un cambio de velocidad."
+    },
+    {
+      "id": "2026-12-31-code-placement",
+      "path": "runs/2026-12-31-code-placement/",
+      "title": "Does it matter where the code is placed in memory?",
+      "date": "2026-12-31 17:00",
+      "verdict": "diagnostic",
+      "summary": "Loops were never aligned in memory as we believed, and aligning them for real makes nothing faster. Removing the alignment makes the six test programs 11% smaller at the same speed. A second machine also confirms the faster SHA-256 of the previous run.",
+      "model": "claude-opus-5-6 (configured id; the serving model may differ)",
+      "agent": "claude",
+      "host": "cloud-xeon-2.1-2c",
+      "result": "same speed (1.001× the previous compiler), programs 11% smaller; SHA-256 1.19× reproduced",
+      "baseline": "the compiler at 678e681, and the fastest of gcc, clang and Rust per kernel",
+      "closes": [
+        "loop alignment",
+        "sieve loop placement"
+      ],
+      "opens": [
+        "why sieve lost 1 to 3% with shorter code"
+      ],
+      "cost": "not captured",
+      "speedup": [
+        0.88,
+        1.29
+      ],
+      "how": "Processors read instructions in blocks, so compilers often add filler to make loops start at the beginning of a block. We measured each program with its code at four different places in memory, with filler and without it, to separate a real gain from the luck of one position.",
+      "compared_with": "The compiler before and after the previous change, and the same algorithms in C (gcc and clang) and safe Rust, all in the same measurement on one machine.",
+      "faster_where": "On one shared 2-core machine, averaged over four positions. Nothing changed by more than 2% against the previous compiler: matrix product 1.012×, SHA-256 0.986×. Against the best of C and Rust: image blur 1.29×, pointer chasing 1.00×, SHA-256 0.99×, prime sieve 0.97×, matrix product 0.95× and sparse product 0.88×.",
+      "title_es": "¿Importa en qué lugar de la memoria está el código?",
+      "how_es": "Los procesadores leen las instrucciones en bloques, y por eso los compiladores suelen añadir relleno para que los bucles empiecen al principio de un bloque. Medimos cada programa con su código en cuatro lugares distintos de la memoria, con relleno y sin él, para separar una mejora real de la suerte de una posición.",
+      "compared_with_es": "El compilador antes y después del cambio anterior, y los mismos algoritmos en C (gcc y clang) y Rust seguro, todo en la misma medición y en una máquina.",
+      "faster_where_es": "En una sola máquina compartida de 2 núcleos, con la media de cuatro posiciones. Nada cambió más de un 2 % frente al compilador anterior: producto de matrices 1,012×, SHA-256 0,986×. Frente al mejor de C y Rust: desenfoque de imagen 1,29×, seguir punteros 1,00×, SHA-256 0,99×, criba de primos 0,97×, producto de matrices 0,95× y producto disperso 0,88×."
     }
   ]
 }

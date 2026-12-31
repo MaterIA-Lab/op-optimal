@@ -30,13 +30,9 @@ pub struct Asm {
 /// Bytes that are chosen when all the code is known. `code` holds nothing for them.
 struct Gap { at: usize, kind: Fill }
 enum Fill { /// A jump, with its condition, and whether it needs the long form
-    Jump(usize, Option<u8>, bool), /// Padding to a multiple, executed (no-ops) or not (int3)
-    Align(usize, bool) }
-/// Bytes of padding, as few instructions as possible.
-fn nops(mut n: usize) -> Vec<u8> {
-    const N: [&[u8]; 8] = [&[0x90], &[0x66, 0x90], &[0x0F, 0x1F, 0], &[0x0F, 0x1F, 0x40, 0], &[0x0F, 0x1F, 0x44, 0, 0], &[0x66, 0x0F, 0x1F, 0x44, 0, 0], &[0x0F, 0x1F, 0x80, 0, 0, 0, 0], &[0x0F, 0x1F, 0x84, 0, 0, 0, 0, 0]];
-    let mut o = vec![]; while n > 0 { let k = n.min(8); o.extend(N[k - 1]); n -= k; } o
-}
+    Jump(usize, Option<u8>, bool), /// Padding to a multiple, never executed. Only between functions: aligning loops made programs
+    /// 8% bigger and none faster (runs/2026-12-31-code-placement).
+    Align(usize) }
 impl Asm {
     fn b(&mut self, x: &[u8]) { self.code.extend_from_slice(x); }
     fn i32(&mut self, x: i32) { self.b(&x.to_le_bytes()); }
@@ -52,7 +48,7 @@ impl Asm {
         let mut sum = vec![0; self.gaps.len() + 1];
         loop {
             for (i, g) in self.gaps.iter().enumerate() {
-                sum[i + 1] = sum[i] + match g.kind { Fill::Jump(_, _, false) => 2, Fill::Jump(_, c, true) => 5 + c.is_some() as usize, Fill::Align(n, _) => (n - (g.at + sum[i]) % n) % n };
+                sum[i + 1] = sum[i] + match g.kind { Fill::Jump(_, _, false) => 2, Fill::Jump(_, c, true) => 5 + c.is_some() as usize, Fill::Align(n) => (n - (g.at + sum[i]) % n) % n };
             }
             let mut grew = false;
             for i in 0..self.gaps.len() {
@@ -72,7 +68,7 @@ impl Asm {
             match g.kind {
                 Fill::Jump(l, c, false) => { let d = self.labels[l].unwrap().0 as i64 - (self.code.len() as i64 + 2); self.b(&[c.map_or(0xEB, |c| 0x70 | c), i8::try_from(d).unwrap() as u8]); }
                 Fill::Jump(l, c, true) => { match c { Some(c) => self.b(&[0x0F, 0x80 | c]), None => self.b(&[0xE9]) } self.rel(l); }
-                Fill::Align(_, run) => { let n = sum[i + 1] - sum[i]; if run { self.b(&nops(n)) } else { self.b(&vec![0xCC; n]) } }
+                Fill::Align(_) => self.b(&vec![0xCC; sum[i + 1] - sum[i]]),
             }
         }
         self.b(&old[from..]);
@@ -108,6 +104,7 @@ impl Asm {
     /// VEX-encoded: pp = 0:none 1:66 2:F3 3:F2, mm = 1:0F 2:0F38 3:0F3A
     fn vex(&mut self, pp: u8, mm: u8, w: bool, l: bool, opc: u8, reg: u8, v: u8, m: M) {
         let (x, b) = Self::xb(m);
+        if mm == 1 && !w && x == 0 && b == 0 { self.b(&[0xC5, (!reg >> 3 & 1) << 7 | (!v & 15) << 3 | (l as u8) << 2 | pp, opc]); return self.modrm(reg, m, 0); }
         self.b(&[0xC4, (!reg >> 3 & 1) << 7 | (!x & 1) << 6 | (!b & 1) << 5 | mm, (w as u8) << 7 | (!v & 15) << 3 | (l as u8) << 2 | pp, opc]);
         self.modrm(reg, m, 0);
     }
@@ -118,7 +115,7 @@ impl Asm {
         else { self.b(&[0x48 | r >> 3, 0xB8 | r & 7]); self.b(&v.to_le_bytes()); }
     }
     /// Like mov_imm but leaves the flags alone.
-    fn mov_imm_keep(&mut self, r: u8, v: i64) { if v == 0 { self.rm(&[0xC7], 0, M::Reg(r)); self.i32(0); } else { self.mov_imm(r, v) } }
+    fn mov_imm_keep(&mut self, r: u8, v: i64) { if v == 0 { if r > 7 { self.b(&[0x41]); } self.b(&[0xB8 | r & 7]); self.i32(0); } else { self.mov_imm(r, v) } }
 }
 
 struct Ctx<'a> {
@@ -747,7 +744,7 @@ fn func(f: &Func, me: usize, fl: &[usize], a: &mut Asm, traps: &mut Vec<(usize, 
     let fold = folded(&f, &order);
     let (loc, frame, saved) = alloc(&f, &order, &fold, stress);
     crate::regcheck::check(&f, &order, &crate::regcheck::Allocation { loc: &loc, fold: &fold, frame, saved: &saved }).map_err(|e| format!("register allocation of `{}` is wrong: {e}", f.name))?;
-    a.gap(Fill::Align(16, false));
+    a.gap(Fill::Align(16));
     a.bind(fl[me]);
     for &r in &saved { if r > 7 { a.b(&[0x41]); } a.b(&[0x50 | r & 7]); }
     if frame > 0 { a.rm(&[0x81], 5, M::Reg(RSP)); a.i32(frame); }
@@ -756,14 +753,12 @@ fn func(f: &Func, me: usize, fl: &[usize], a: &mut Asm, traps: &mut Vec<(usize, 
     // Incoming arguments use the caller's view of the convention.
     let inc: Vec<(L, L)> = { let (mut i, mut x, mut g) = (0, 0, 0); f.params.iter().map(|&p| { let s = if isx(f.ty[p as usize]) { x += 1; if x <= 8 { L::X(x as u8 - 1) } else { g += 1; L::G(ARGS + g * 8) } } else { i += 1; if i <= ARG_I.len() { L::R(ARG_I[i - 1]) } else { g += 1; L::G(ARGS + g * 8) } }; (c.loc[p as usize], s) }).collect() };
     c.pmove(inc);
-    let heads: HashSet<B> = crate::opt::loops(&f).iter().map(|l| l.0).collect();
     // A block that would emit nothing is skipped by jumping straight to its successor.
     let empty: Vec<Option<B>> = f.blocks.iter().map(|b| match &b.term { Term::Jmp(t, a) if b.ins.iter().all(|v| c.fold[*v as usize]) && f.blocks[*t].params.iter().zip(a).all(|(p, v)| c.loc[*p as usize] == c.l(*v)) => Some(*t), _ => None }).collect();
     let target = |mut b: B| { let mut n = 0; while let Some(t) = empty[b] { b = t; n += 1; if n > 100 { break; } } b };
     let real: Vec<B> = order.iter().copied().filter(|b| empty[*b].is_none() || target(*b) == *b || *b == order[0]).collect();
     for (k, &b) in real.iter().enumerate() {
         let next = real.get(k + 1).copied();
-        if heads.contains(&b) { c.a.gap(Fill::Align(32, true)); }
         c.a.bind(c.bl[b]);
         for &v in &f.blocks[b].ins { c.ins(v); }
         match &f.blocks[b].term {
