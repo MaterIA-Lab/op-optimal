@@ -124,7 +124,7 @@ fn folded(f: &Func, order: &[B]) -> Vec<bool> {
 }
 /// Registers read by a value, looking through folded operands.
 fn leaves(f: &Func, fold: &[bool], v: V, out: &mut Vec<V>) { if fold[v as usize] { for u in f.ops[v as usize].uses() { leaves(f, fold, u, out); } } else { out.push(v); } }
-pub fn reads(f: &Func, fold: &[bool], us: Vec<V>) -> Vec<V> { let mut o = vec![]; for u in us { leaves(f, fold, u, &mut o); } o }
+fn reads(f: &Func, fold: &[bool], us: Vec<V>) -> Vec<V> { let mut o = vec![]; for u in us { leaves(f, fold, u, &mut o); } o }
 
 fn split_critical(f: &mut Func) {
     for b in 0..f.blocks.len() {

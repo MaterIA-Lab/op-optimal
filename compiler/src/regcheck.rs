@@ -4,12 +4,12 @@
 //! It walks the program forwards and keeps, for every register and stack slot, the one value known
 //! to be there on *all* paths to this point. Each read must find its value in the place the
 //! allocator gave it. It uses no liveness and no interference, so it cannot repeat a mistake made
-//! there. It also rejects a value that some path leaves undefined, whichever pass caused it.
+//! there; even the search for hidden operands is written twice on purpose. It also rejects a value that some path leaves undefined, whichever pass caused it.
 //!
 //! Not covered: that each instruction is encoded correctly and reads its operands before it
 //! overwrites them. `--stress-alloc` and the fuzzer look for that.
 use crate::ir::*;
-use crate::x64::{reads, CALLEE, L};
+use crate::x64::{CALLEE, L};
 
 const NOTHING: V = V::MAX;
 const SLOTS: usize = 32;
@@ -25,6 +25,14 @@ fn cells(l: L, frame: i32) -> Option<std::ops::Range<usize>> {
     if RESERVED.iter().any(|x| r.contains(x)) { None } else { Some(r) }
 }
 
+/// The values an operand really reads. One computed where it is used has no place of its own; the
+/// instruction reads its operands instead.
+fn sources(f: &Func, fold: &[bool], v: V) -> Vec<V> {
+    let (mut out, mut todo) = (vec![], vec![v]);
+    while let Some(x) = todo.pop() { if fold[x as usize] { todo.extend(f.ops[x as usize].uses()); } else { out.push(x); } }
+    out
+}
+
 pub fn check(f: &Func, order: &[B], a: &Allocation) -> Result<(), String> {
     let place = |v: V| -> Result<std::ops::Range<usize>, String> {
         let l = a.loc[v as usize];
@@ -34,7 +42,7 @@ pub fn check(f: &Func, order: &[B], a: &Allocation) -> Result<(), String> {
         cells(l, a.frame).filter(|_| fits).ok_or(format!("v{v} has the impossible location {l:?}"))
     };
     let read = |st: &[V], v: V, who: &str| -> Result<(), String> {
-        for u in reads(f, a.fold, vec![v]) { if let Some(c) = place(u)?.find(|&c| st[c] != u) {
+        for u in sources(f, a.fold, v) { if let Some(c) = place(u)?.find(|&c| st[c] != u) {
             let has = if st[c] == NOTHING { "nothing known".into() } else { format!("v{}", st[c]) };
             return Err(format!("{who} reads v{u} from {:?}, which holds {has}", a.loc[u as usize]));
         } }
