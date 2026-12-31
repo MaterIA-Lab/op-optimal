@@ -1,0 +1,6 @@
+//! exit: 101
+//! out: 
+//! err: shift amount is below the bit width
+// A constant amount outside the width is a run-time trap here, and used to crash the compiler.
+fn f(x: i64) -> i64 effects trap { return x >> 200; }
+fn main() -> i32 effects trap { return i32(f(7)); }

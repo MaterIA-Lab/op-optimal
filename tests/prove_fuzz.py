@@ -117,7 +117,10 @@ class Gen:
         return f"{t}{{{lo[0] if lo else ''}..{hi[0] if hi else ''}}}", ok
     def stmt(s, d, ind):
         r = s.r; p = "    " * ind; k = r.random()
-        if k < .4 or not s.vars:
+        live = [v for v in s.vars if v in s.mut]
+        # Inside branches and loops, reassign outer variables often: that is where facts are merged.
+        nested = ind > 1 and live and r.random() < .5
+        if (k < .4 or not s.vars) and not nested:
             t = r.choice(["i64"] * 6 + list(T)); ty, ok = s.rtype(t); a, f = s.expr(t, 2); n = s.name(); w = r.choice(["let", "var"])
             s.vars[n] = t
             if w == "var": s.mut[n] = 1
@@ -126,8 +129,7 @@ class Gen:
                 if test and not test(x): raise Trap()
                 e[n] = x; e["ty " + n] = test
             return f"{p}{w} {n}: {ty} = {a};", g
-        live = [v for v in s.vars if v in s.mut]
-        if k < .55 and live:
+        if (k < .55 or nested) and live:
             n = r.choice(live); a, f = s.expr(s.vars[n], 2)
             def g(e):
                 x = f(e); test = e["ty " + n]
@@ -228,7 +230,8 @@ class Gen:
         """A point that is reached and a statement that is false in at least one visit."""
         r = s.r; i = r.choice(sorted(s.seen)); vs, envs = s.seen[i]
         if not vs: return None
-        v = r.choice(sorted(vs)); hi, lo = max(e[v] for e in envs), min(e[v] for e in envs); k = r.random()
+        changing = sorted(v for v in vs if v in s.mut)
+        v = r.choice(changing if changing and r.random() < .6 else sorted(vs)); hi, lo = max(e[v] for e in envs), min(e[v] for e in envs); k = r.random()
         t = vs[v]
         if k < .35: return i, f"{v} < {t}({hi})", lambda e: e[v] < hi
         if k < .7: return i, f"{v} > {t}({lo})", lambda e: e[v] > lo

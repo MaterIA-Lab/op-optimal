@@ -1,0 +1,18 @@
+//! exit: 101
+//! out: 
+//! err: index into `a` is below its length
+// `continue` skips the `check`, so the loop condition must not rely on it. On the first test
+// `i < 1` holds and `a[x]` is not evaluated; on the second it must trap, not read outside.
+fn f(n: i64, a: &[i32; n], x: i64{0..}) -> i64 effects trap {
+    var i: i64 = 0;
+    while i < 1 || a[x] == 0 {
+        i = 1;
+        if x > 5 { continue; }
+        check x < n;
+        return 1;
+    }
+    return 2;
+}
+fn main() -> i32 effects alloc, trap {
+    region { let a = alloc [i32; 4]; return i32(f(_, &a, 1000000)); }
+}

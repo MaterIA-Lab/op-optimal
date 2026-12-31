@@ -195,10 +195,12 @@ def main():
             c = subprocess.run(["cargo", "build", "--release", "--manifest-path", f"{d}/compiler/Cargo.toml"], env=env, capture_output=True, text=True)
             if c.returncode: print(f"{name}: does not build: {c.stderr[-300:]}", flush=True); missed.append(name)
             else:
-                res = {"run": last(["tests/run.py"], env), "prove_fuzz": last(["tests/prove_fuzz.py", n, "5000000"], env), "fuzz": last(["tests/fuzz.py", str(int(n) // 4), "5000000"], env)}
-                by = [k for k, (bad, _) in res.items() if bad]
+                by, told = None, []
+                for check, cmd in (("run", ["tests/run.py"]), ("prove_fuzz", ["tests/prove_fuzz.py", n, "5000000"]), ("fuzz", ["tests/fuzz.py", str(int(n) // 4), "5000000"])):
+                    bad, text = last(cmd, env); told.append(text)
+                    if bad: by = check; break
                 if not by: missed.append(name)
-                print(f"{name}: {'caught by ' + ', '.join(by) if by else 'NOT CAUGHT'}   [{' | '.join(t for _, t in res.values())}]", flush=True)
+                print(f"{name}: {'caught by ' + by if by else 'NOT CAUGHT'}   [{' | '.join(told)}]", flush=True)
             open(path, "w").write(src)
     print(f"{len(missed)} not caught or stale: {', '.join(missed)}"); sys.exit(bool(missed))
 if __name__ == "__main__": main()

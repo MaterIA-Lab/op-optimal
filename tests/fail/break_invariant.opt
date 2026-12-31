@@ -1,0 +1,10 @@
+//! error: E-PROOF
+//! says: cannot prove `prove` statement
+// After a `break` the invariant is only known for the iteration that left, not for i = n.
+fn f(n: i64{1..100}) -> i64{0..100} {
+    var s: i64{0..100} = 0;
+    for i in 0..n invariant s == i { if n > 5 { break; } s = i + 1; }
+    prove s == n;
+    return s;
+}
+fn main() -> i32 { return i32(f(9)); }

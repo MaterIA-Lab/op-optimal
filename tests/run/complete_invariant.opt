@@ -1,0 +1,9 @@
+//! out: 9
+// The same loop as fail/break_invariant.opt without the `break`: now the last line is provable.
+fn f(n: i64{1..100}) -> i64 {
+    var s: i64{0..100} = 0;
+    for i in 0..n invariant s == i { s = i + 1; }
+    prove s == n;
+    return s;
+}
+fn main() -> i32 effects io, alloc { print_i64(f(9)); newline(); return 0; }

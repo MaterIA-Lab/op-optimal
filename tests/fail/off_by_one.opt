@@ -1,3 +1,4 @@
 //! error: E-PROOF
+//! says: cannot prove index into `a` is below its length
 fn f(n: i64, a: &mut [i64; n]) { for i in 0..n { a[i + 1] = 0; } }
 fn main() -> i32 { return 0; }

@@ -1,3 +1,4 @@
 //! error: E-PROOF
+//! says: cannot prove sum does not overflow i64
 fn f(a: i64, b: i64) -> i64 { return a + b; }
 fn main() -> i32 { return 0; }
