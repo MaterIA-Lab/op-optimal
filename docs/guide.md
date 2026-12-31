@@ -119,3 +119,25 @@ fn main() -> i32 effects alloc, trap {
 - Give elements a range when they are indices. `&[i32{0..n}; n]` lets you write `a[a[i]]` with no check.
 - Innermost loops of the form `for i in lo..hi` that read and write `a[i]`, `a[i + 1]` and similar are vectorised. A body with `if`, a call, or a sum carried from one iteration to the next is not, today; use `select`, `min` and `max` instead of `if`.
 - Arrays passed as `&mut` never overlap another argument, so there is nothing to annotate.
+- Keep arrays in the smallest element type that fits. A vector instruction handles 32 bytes, so the compiler computes in 8 or 16 bits when the results are sure to be identical, and you write the arithmetic in `i32` or `u32` as usual. It works out each size from the element types, the constants and the operations; `requires`, range types and conditions do not help here yet.
+- For fixed-point arithmetic write `(x * k) >> 16` with `x` and `k` from 16-bit (or smaller) data or constants: it becomes one instruction on 16 values.
+- A right shift or a comparison of a value that may need more than 16 bits, or a product of such values followed by a shift, is computed 32 bits at a time. `& 255` or a smaller element type on the input brings it back.
+
+```opt
+//! out: 254 127
+// Both loops work on 16 bytes at a time: the sum of three bytes fits 16 bits.
+fn main() -> i32 effects io, alloc {
+    region {
+        let n: i64 = 100;
+        let a = alloc [u8; n];
+        let d = alloc [u8; n];
+        for i in 0..n { a[i] = 255; }
+        // 3 * 255 * 21845 >> 16 is an exact division by 3, rounded down.
+        for i in 0..n { d[i] = u8(((i32(a[i]) * 3) * 21845) >> 16); }
+        print_i64(i64(d[99])); print(_, " ");
+        for i in 0..n { d[i] = u8((i32(a[i]) + i32(a[i])) >> 2); }
+        print_i64(i64(d[99])); newline();
+    }
+    return 0;
+}
+```

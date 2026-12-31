@@ -21,3 +21,7 @@ results:
     value: 0.857x
     baseline: fastest of gcc 13.3 -O3, clang 18.1 -O3, rustc 1.100 opt-level 3, all x86-64-v3
     link: runs/2026-12-31-vectoriser-soundness/README.md
+  - metric: the same, with 8- and 16-bit vector lanes, on a third machine; sieve 0.89x and spmv 0.88x are under the 0.90x floor
+    value: 1.00x
+    baseline: fastest of gcc 13.3 -O3, clang 18.1 -O3, rustc 1.100 opt-level 3, all x86-64-v3
+    link: runs/2026-12-31-narrow-lanes/README.md

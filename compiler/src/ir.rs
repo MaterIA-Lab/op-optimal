@@ -16,7 +16,9 @@ impl CC {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BO { Add, Sub, Mul, MulHU, DivS, RemS, DivU, RemU, And, Or, Xor, Shl, Shr, Sar,
     /// Low 32 bits of the result, zero-extended.
-    Add32, Sub32, Mul32, Shl32, Ror32, FAdd, FSub, FMul, FDiv, FMin, FMax }
+    Add32, Sub32, Mul32, Shl32, Ror32,
+    /// Vector only: the high 16 bits of the product of two 16-bit lanes, unsigned or signed.
+    HiU, HiS, FAdd, FSub, FMul, FDiv, FMin, FMax }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum UO { /// truncate to the result type, then extend
     Wrap, IToF, UToF, FToI, FToF, Sqrt, BitsToF, FToBits }

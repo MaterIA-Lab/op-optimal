@@ -538,12 +538,20 @@ impl Ctx<'_> {
             let m = self.addr(b, i, p.size());
             let r = self.vreg(x, X15);
             if p.size() == w { self.a.vex(2, 1, false, true, 0x7F, r, 0, m); return; }
-            // 8 lanes of 32 bits holding bytes -> 8 bytes
-            debug_assert!(p.size() == 1 && w == 4);
-            self.a.vex(1, 3, false, true, 0x39, r, 0, M::Reg(X14)); self.a.b(&[1]); // vextracti128
-            self.a.vex(1, 2, false, false, 0x2B, X14, r, M::Reg(X14)); // vpackusdw
-            self.a.vex(1, 1, false, false, 0x67, X14, X14, M::Reg(X14)); // vpackuswb
-            self.a.vex(1, 1, false, false, 0xD6, X14, 0, m); // vmovq
+            // The lanes already hold values that fit the element, so packing cannot saturate.
+            // Halve the lanes: the high half goes to xmm14, then both are packed into xmm14.
+            let half = |a: &mut Asm, from: u8| { a.vex(1, 3, false, true, 0x39, from, 0, M::Reg(X14)); a.b(&[1]); }; // vextracti128
+            let pack = |a: &mut Asm, w: i64, low: u8, high: u8| match w {
+                4 => a.vex(1, 2, false, false, 0x2B, X14, low, M::Reg(high)), // vpackusdw
+                _ => a.vex(1, 1, false, false, 0x67, X14, low, M::Reg(high)), // vpackuswb
+            };
+            half(self.a, r);
+            pack(self.a, w, r, X14);
+            match (w, p.size()) {
+                (4, 2) | (2, 1) => self.a.vex(2, 1, false, false, 0x7F, X14, 0, m), // vmovdqu, 16 bytes
+                (4, 1) => { pack(self.a, 2, X14, X14); self.a.vex(1, 1, false, false, 0xD6, X14, 0, m) } // vmovq, 8 bytes
+                _ => unreachable!("store of {} bytes from lanes of {w}", p.size()),
+            }
             return;
         }
         let home = self.loc[v as usize];
@@ -551,11 +559,14 @@ impl Ctx<'_> {
         match o {
             Op::VLoad(b, i) => {
                 let m = self.addr(b, i, t.size());
-                if t.size() == w { self.a.vex(2, 1, false, true, 0x6F, d, 0, m); } else { self.a.vex(1, 2, false, true, if t.signed() { 0x21 } else { 0x31 }, d, 0, m); }
+                if t.size() == w { self.a.vex(2, 1, false, true, 0x6F, d, 0, m); return self.vdone(home, d); }
+                // vpmovsx / vpmovzx: byte to word, byte to dword, word to dword.
+                let op = match (t.size(), w) { (1, 2) => 0x20, (1, 4) => 0x21, (2, 4) => 0x23, _ => unreachable!() };
+                self.a.vex(1, 2, false, true, if t.signed() { op } else { op + 0x10 }, d, 0, m);
             }
             Op::VSplat(x) => {
                 if t.float() { let m = self.xm(x); self.a.vex(1, 2, false, true, if w == 8 { 0x19 } else { 0x18 }, d, 0, m); }
-                else { let r = self.reg(x, RAX); self.a.vex(1, 1, true, false, 0x6E, X14, 0, M::Reg(r)); self.a.vex(1, 2, false, true, match w { 1 => 0x78, 4 => 0x58, _ => 0x59 }, d, 0, M::Reg(X14)); }
+                else { let r = self.reg(x, RAX); self.a.vex(1, 1, true, false, 0x6E, X14, 0, M::Reg(r)); self.a.vex(1, 2, false, true, match w { 1 => 0x78, 2 => 0x79, 4 => 0x58, _ => 0x59 }, d, 0, M::Reg(X14)); }
             }
             Op::VBin(o, a, b) => {
                 let x = self.vreg(a, X14); let m = self.vrm(b);
@@ -563,7 +574,8 @@ impl Ctx<'_> {
                 let (pp, mm, op) = match o {
                     BO::FAdd => (pd, 1, 0x58), BO::FSub => (pd, 1, 0x5C), BO::FMul => (pd, 1, 0x59), BO::FDiv => (pd, 1, 0x5E), BO::FMin => (pd, 1, 0x5D), BO::FMax => (pd, 1, 0x5F),
                     BO::And => (1, 1, 0xDB), BO::Or => (1, 1, 0xEB), BO::Xor => (1, 1, 0xEF),
-                    BO::Add => (1, 1, if w == 4 { 0xFE } else { 0xD4 }), BO::Sub => (1, 1, if w == 4 { 0xFA } else { 0xFB }), BO::Mul => (1, 2, 0x40), _ => unreachable!(),
+                    BO::Add => (1, 1, match w { 1 => 0xFC, 2 => 0xFD, 4 => 0xFE, _ => 0xD4 }), BO::Sub => (1, 1, match w { 1 => 0xF8, 2 => 0xF9, 4 => 0xFA, _ => 0xFB }),
+                    BO::Mul if w == 2 => (1, 1, 0xD5), BO::Mul if w == 4 => (1, 2, 0x40), BO::HiU if w == 2 => (1, 1, 0xE4), BO::HiS if w == 2 => (1, 1, 0xE5), _ => unreachable!(),
                 };
                 self.a.vex(pp, mm, false, true, op, d, x, m);
             }
@@ -577,7 +589,9 @@ impl Ctx<'_> {
             }
             Op::VSel(cc, [a, b, x, y]) => {
                 // Only "greater than" and "equal" exist; the others swap operands or results.
-                let (a, b, x, y, op) = match cc { CC::Gt => (a, b, x, y, 0x66), CC::Lt => (b, a, x, y, 0x66), CC::Le => (a, b, y, x, 0x66), CC::Ge => (b, a, y, x, 0x66), CC::Eq => (a, b, x, y, 0x76), _ => (a, b, y, x, 0x76) };
+                // vpcmpgt and vpcmpeq for lanes of 8, 16 or 32 bits.
+                let (gt, eq) = match w { 1 => (0x64, 0x74), 2 => (0x65, 0x75), 4 => (0x66, 0x76), _ => unreachable!() };
+                let (a, b, x, y, op) = match cc { CC::Gt => (a, b, x, y, gt), CC::Lt => (b, a, x, y, gt), CC::Le => (a, b, y, x, gt), CC::Ge => (b, a, y, x, gt), CC::Eq => (a, b, x, y, eq), _ => (a, b, y, x, eq) };
                 let p = self.vreg(a, X14); let m = self.vrm(b);
                 self.a.vex(1, 1, false, true, op, X14, p, m);
                 let y = self.vreg(y, X15); let m = self.vrm(x);
@@ -585,10 +599,12 @@ impl Ctx<'_> {
             }
             _ => unreachable!(),
         }
-        if let L::VS(_) = home { self.a.vex(2, 1, false, true, 0x7F, d, 0, Self::vslot(home)); }
+        self.vdone(home, d);
     }
+    fn vdone(&mut self, home: L, d: u8) { if let L::VS(_) = home { self.a.vex(2, 1, false, true, 0x7F, d, 0, Self::vslot(home)); } }
     fn vshift(&mut self, o: BO, w: i64, d: u8, x: u8, k: u8) {
-        let (op, e) = match (o, w) { (BO::Shl, 4) => (0x72, 6), (BO::Shr, 4) => (0x72, 2), (BO::Sar, 4) => (0x72, 4), (BO::Shl, _) => (0x73, 6), _ => (0x73, 2) };
+        let op = match w { 2 => 0x71, 4 => 0x72, 8 => 0x73, _ => unreachable!() };
+        let e = match o { BO::Shl => 6, BO::Shr => 2, BO::Sar if w < 8 => 4, _ => unreachable!() };
         self.a.vex(1, 1, false, true, op, e, d, M::Reg(x)); self.a.b(&[k]);
     }
     fn addr_plain(&mut self, b: V, i: V, s: i64) -> M { let r = self.reg(b, RAX); match self.l(i) { L::I(c) if i32::try_from(c * s).is_ok() => M::B(r, None, (c * s) as i32), _ => { let x = self.reg(i, RDX); M::B(r, Some((x, s as u8)), 0) } } }

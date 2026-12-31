@@ -21,3 +21,11 @@ Every run records the `host` where it was measured, using one of the ids below a
 - Operating system: Ubuntu 24.04 container, Linux 6.18.44
 - Compilers and flags: gcc 13.3.0 and clang 18.1.3 with `-O3 -march=x86-64-v3 -ffp-contract=off`; rustc 1.100.1 with `opt-level=3`, `target-cpu=x86-64-v3`, one codegen unit
 - Affinity: `taskset -c 2`
+
+## cloud-xeon-2.1-2c
+
+- CPU: Intel Xeon at 2.10 GHz, 2 virtual cores, AVX2, BMI2, AVX-512 (not used). Shared cloud machine; frequency not controlled.
+- Memory: 7 GiB. L1d 48 KiB and L2 2 MiB per core.
+- Operating system: Ubuntu 24.04 container, Linux 6.18.44
+- Compilers and flags: as `cloud-xeon-2.1`; rustc 1.100.1, gcc 13.3.0, clang 18.1.3
+- Affinity: the last allowed core (`bench.py` default)
