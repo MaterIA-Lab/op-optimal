@@ -1,0 +1,10 @@
+//! error: E-PROOF
+//! says: cannot prove `prove` statement
+// After a `break` the loop condition may still be true.
+fn f(n: i64{1..100}, stop: i64) -> i64 {
+    var i: i64{0..101} = 0;
+    while i < n { if i == stop { break; } i = i + 1; }
+    prove i >= n;
+    return i;
+}
+fn main() -> i32 { return 0; }

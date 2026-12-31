@@ -21,3 +21,4 @@ jobs:
       - run: python3 tests/run.py
       # A new range of seeds on every run.
       - run: python3 tests/fuzz.py 3000 $((GITHUB_RUN_NUMBER * 3000))
+      - run: python3 tests/prove_fuzz.py 5000 $((GITHUB_RUN_NUMBER * 5000))

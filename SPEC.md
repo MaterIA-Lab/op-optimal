@@ -67,7 +67,7 @@ Every index, exact operation, conversion, division, shift, range type, call prec
 - `check e;`: a run-time check that becomes a fact. Needs `trap`.
 - `prove e;`: must be proved at compile time. Never generates code.
 
-An argument written `_` is inferred when it is the length of an array argument.
+An argument written `_` is inferred when it is the length of an array argument. A function has at most 255 parameters.
 
 ## Effects
 
@@ -89,11 +89,11 @@ Running out of arena memory also stops the program with a trap, with or without 
 
 ## Errors
 
-`E-LEX E-PARSE E-NAME E-TYPE E-PROOF E-EFFECT E-MUT E-ALIAS E-REGION E-RANGE E-CONST E-DEAD E-INFER E-MAIN E-TODO`. With `--json`, errors and proof reports are machine-readable.
+`E-LEX E-PARSE E-NAME E-TYPE E-PROOF E-EFFECT E-MUT E-ALIAS E-REGION E-RANGE E-CONST E-DEAD E-INFER E-MAIN E-TODO`, and `E-INTERNAL` when the compiler rejects its own output (a compiler bug; no program is written). With `--json`, errors and proof reports are machine-readable.
 
 ## Compiler
 
-`parse → sema (types, obligations, SSA) → opt (inline, value numbering, loop-invariant motion, vectorise) → x64 (registers, encoding) → elf`. It writes machine code and the ELF file itself: no LLVM, C compiler, assembler, linker or libc. Stage 0 is written in Rust with no dependencies.
+`parse → sema (types, obligations, SSA) → opt (inline, value numbering, loop-invariant motion, vectorise) → x64 (registers, check of the registers, encoding) → elf`. It writes machine code and the ELF file itself: no LLVM, C compiler, assembler, linker or libc. Stage 0 is written in Rust with no dependencies.
 
 The target is Linux on x86-64-v3 (AVX2, BMI2).
 
@@ -102,5 +102,6 @@ The target is Linux on x86-64-v3 (AVX2, BMI2).
 What "proved" rests on today, stated plainly:
 
 - The **prover is not trusted**. It searches for a certificate, and `compiler/src/kernel.rs` (82 lines, independent arithmetic) re-checks every one.
-- **Still trusted, not verified:** the translation from source to obligations and facts (`sema.rs`), every optimisation, instruction encoding, and the Rust compiler that builds stage 0. A bug there can break safety. Tests and a differential fuzzer look for such bugs; they do not prove their absence.
+- The **register allocator is not trusted**. `compiler/src/regcheck.rs` (99 lines, no shared logic) follows what every register and stack slot holds on every path, and nothing is written unless each read finds its value.
+- **Still trusted, not verified:** the translation from source to obligations and facts (`sema.rs`), every optimisation, instruction encoding, the register checker itself, and the Rust compiler that builds stage 0. A bug there can break safety. Tests, a differential fuzzer and a fuzzer that asks for proofs of false statements look for such bugs; they do not prove their absence.
 - Running out of stack is not checked.

@@ -27,6 +27,7 @@ cd compiler && cargo build --release && cd ..
 compiler/target/release/optimal run tests/run/sieve.opt
 compiler/target/release/optimal check bench/kernels/spmv.opt   # what was proved, what is still checked
 python tests/run.py && python tests/fuzz.py 2000               # tests and differential fuzzing
+python tests/prove_fuzz.py 2000                                # tries to get false statements proved
 python bench/bench.py                                          # needs gcc, clang and rustc
 ```
 
