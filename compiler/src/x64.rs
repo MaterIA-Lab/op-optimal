@@ -476,6 +476,8 @@ impl Ctx<'_> {
     fn trap(&mut self, c: u8, id: u32) { let l = self.a.label(); self.traps.push((l, id)); self.a.jcc(c, l); }
 
     fn bin(&mut self, v: V, o: BO, a: V, b: V) {
+        // Immediates go second. Value numbering sees to it, but a parameter can become a constant later.
+        let (a, b) = if commutes(o) && self.imm(a).is_some() && self.imm(b).is_none() { (b, a) } else { (a, b) };
         if let Some(op) = match o { BO::FAdd | BO::FAddR => Some(0x58), BO::FSub => Some(0x5C), BO::FMul | BO::FMulR => Some(0x59), BO::FDiv => Some(0x5E), BO::FMin => Some(0x5D), BO::FMax => Some(0x5F), _ => None } {
             let pp = if self.f.ty[v as usize] == P::F32 { 2 } else { 3 };
             let x = self.xreg(a, X14); let m = match self.folded_load(b) { Some(m) => m, None => self.xm(b) }; let d = self.xdst(v);
@@ -696,7 +698,10 @@ impl Ctx<'_> {
                 self.a.vex(1, 2, false, true, if t.signed() { op } else { op + 0x10 }, d, 0, m);
             }
             Op::VSplat(x) => {
-                if self.l(x) == L::I(0) { self.a.vex(1, 1, false, true, 0xEF, d, d, M::Reg(d)); } // vpxor
+                // vpxor makes a zero sooner, but the sieve, which stores it, is 1% slower with it, for a
+                // reason we did not find (runs/2027-01-01-reductions). So only for zeros that stay in registers.
+                let stored = || self.f.ops.iter().any(|o| matches!(o, Op::VStore(_, _, _, y) if *y == v));
+                if self.l(x) == L::I(0) && !stored() { self.a.vex(1, 1, false, true, 0xEF, d, d, M::Reg(d)); }
                 else if t.float() { let m = self.xm(x); self.a.vex(1, 2, false, true, if w == 8 { 0x19 } else { 0x18 }, d, 0, m); }
                 else { let r = self.reg(x, RAX); self.a.vex(1, 1, true, false, 0x6E, X14, 0, M::Reg(r)); self.a.vex(1, 2, false, true, match w { 1 => 0x78, 2 => 0x79, 4 => 0x58, _ => 0x59 }, d, 0, M::Reg(X14)); }
             }

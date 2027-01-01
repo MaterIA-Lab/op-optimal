@@ -1,4 +1,4 @@
-//! out: 4950 4950 606 5 | 1830 1485 | 4950 99 0 | 64 0 | 1 1 | 5050 5050 | 1 -1 | -0 -0 | 18446744073709551615
+//! out: 4950 4950 606 5 | 1830 1485 | 4950 99 0 | 64 0 | 1 1 | 5050 5050 | 1 -1 | -0 -0 | 18446744073709551615 | -100 0
 //! stress: 12
 // Reductions next to something that could change them, and loops whose order must not change.
 fn main() -> i32 effects io, alloc {
@@ -61,7 +61,22 @@ fn main() -> i32 effects io, alloc {
         // What the result starts with may be larger than any element, and above the signed range.
         var top: u64 = 18446744073709551615;
         for i in 0..n { top = max(top, u64(a[i] & 255)); }
-        print_u64(top); newline();
+        print_u64(top); print(_, " | ");
+
+        // Elements read with another sign than their array's.
+        let w = alloc [u32; n]; let h = alloc [u8; n];
+        for i in 0..n { w[i] = 4294967295; h[i] = u8(i) + 1; }
+        var v: i64 = 0;
+        for i in 0..n { v = v +% i64(i32%(w[i])); }
+        // A product that starts at a constant, in a loop that tests at the bottom.
+        let limit = alloc [i64{0..100}; 1]; limit[0] = 97; let most_turns = limit[0];
+        var z: i16 = 0; var j: i64 = 0;
+        while true invariant 0 <= j && j < 100 {
+            z = z *% (i16(h[j]) >> 4);
+            j = j + 1;
+            if !(j < most_turns) { break; }
+        }
+        print_i64(v); print(_, " "); print_i64(i64(z)); newline();
     }
     return 0;
 }

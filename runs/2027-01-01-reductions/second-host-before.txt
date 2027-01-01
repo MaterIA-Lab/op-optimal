@@ -1,0 +1,14 @@
+blur gcc 0.491  clang 0.712  rust 0.731
+   base     base/base 1.000 [1.0, 1.0]   fastest reference/base 1.308 [1.298, 1.318]  0.375 0.376 0.376 0.375
+chase gcc 6.259  clang 6.265  rust 6.269
+   base     base/base 1.000 [1.0, 1.0]   fastest reference/base 0.999 [0.997, 1.0]  6.269 6.272 6.269 6.264
+matmul gcc 2.411  clang 2.553  rust 2.577
+   base     base/base 1.000 [1.0, 1.0]   fastest reference/base 1.197 [1.193, 1.205]  2.021 2.013 2.013 2.013
+sha256 gcc 0.772  clang 0.835  rust 0.855
+   base     base/base 1.000 [1.0, 1.0]   fastest reference/base 1.040 [1.039, 1.044]  0.743 0.749 0.741 0.737
+sieve gcc 5.034  clang 4.952  rust 4.712
+   base     base/base 1.000 [1.0, 1.0]   fastest reference/base 0.956 [0.948, 0.964]  4.969 4.852 5.085 4.810
+spmv gcc 0.209  clang 0.187  rust 0.208
+   base     base/base 1.000 [1.0, 1.0]   fastest reference/base 0.955 [0.949, 0.96]  0.196 0.197 0.196 0.196
+mean 
+   base     base/base 1.000 [1.0, 1.0]   fastest reference/base 1.068 [1.065, 1.07]  

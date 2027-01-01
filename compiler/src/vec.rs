@@ -465,7 +465,8 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
                     // can come in between.
                     (_, true) if stores.is_empty() && matches!(f.ops[x as usize], Op::VLoad(..)) => {
                         let Op::VLoad(b, at) = f.ops[x as usize] else { unreachable!() };
-                        let (e, l) = (f.ty[x as usize], f.lanes[x as usize] as i64 / 2);
+                        // The sign is that of the value, not of the array: a conversion may have changed it.
+                        let (e, l) = (if f.ty[x as usize].size() == 4 { P::I32 } else { f.ty[x as usize] }, f.lanes[x as usize] as i64 / 2);
                         let k = put(f, Op::CI(l), (ty, 1)); let next = put(f, Op::Bin(BO::Add, at, k), (ty, 1));
                         let (low, high) = (put(f, Op::VLoad(b, at), (e, l)), put(f, Op::VLoad(b, next), (e, l)));
                         (put(f, Op::VBin(BO::Add, low, high), of(8)), 8, true)
