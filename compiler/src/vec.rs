@@ -246,7 +246,7 @@ fn partial(f: &Func, r: &Reduction, lane: i64, plan: &HashMap<V, Plan>, inside: 
     let t = f.ty[r.param as usize];
     let bits = 8 * lane as u32;
     let konst = |v: V| matches!(f.ops[v as usize], Op::CI(_) | Op::CF(_));
-    let usable = |v: V| !inside.contains(&v) || konst(v) || matches!(plan.get(&v), Some(Plan::Vector)) && !matches!(f.ops[v as usize], Op::Cmp(..));
+    let usable = |v: V| !inside.contains(&v) || konst(v) || matches!(plan.get(&v), Some(Plan::Vector)) && !matches!(f.ops[v as usize], Op::Cmp(..) | Op::FCmp(..));
     if !r.terms.iter().all(|&(_, x)| usable(x)) || !r.terms.iter().any(|(_, x)| matches!(plan.get(x), Some(Plan::Vector))) { return None; }
     let all = |sign: bool| -> P { match (lane, sign) { (1, true) => P::I8, (2, true) => P::I16, (4, true) => P::I32, (1, _) => P::U8, (2, _) => P::U16, (4, _) => P::U32, _ => P::I64 } };
     let same = || r.terms.iter().map(|&(m, x)| (m, Entry::Same(x))).collect();
@@ -322,13 +322,45 @@ fn below(f: &Func, preds: &[Vec<B>], b: B, to: B, v: V, bound: V, depth: u32) ->
 }
 
 /// Combines two vectors of partial results.
-fn join(o: BO, a: V, b: V, lanes: i64) -> Op {
-    match o { BO::MaxS if lanes == 4 => Op::VSel(CC::Gt, [a, b, a, b]), BO::MinS if lanes == 4 => Op::VSel(CC::Lt, [a, b, a, b]), _ => Op::VBin(o, a, b) }
+fn join(o: BO, a: V, b: V, lanes: i64, put: &mut dyn FnMut(Op) -> V) -> V {
+    // No instruction takes the larger or smaller of two 64-bit lanes.
+    match o { BO::MaxS | BO::MinS if lanes == 4 => { let k = put(Op::VCmp(CC::Gt, a, b)); put(if o == BO::MaxS { Op::VSel(k, a, b) } else { Op::VSel(k, b, a) }) } _ => put(Op::VBin(o, a, b)) }
 }
 
-/// Vectorises the loop with the narrowest lane of at least `min` bytes that is exact. Returns that
-/// lane and the block that decides whether the loop is long enough.
-fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
+/// A comparison as the lanes compute it: `cc` on `a` and `b`, which may be the operands the other way
+/// round, with the top bit of every lane inverted if `flip`; the mask means the opposite if `not`.
+struct Test { cc: CC, a: V, b: V, flip: bool, not: bool }
+/// The one place that decides how `v`, a comparison, is computed with lanes of `lane` bytes.
+/// Lanes compare as signed integers, so both sides must be exact there, or be exact as unsigned ones
+/// and have their top bit inverted, which keeps the order. Each side is judged by itself: widening
+/// conversions are gone by now, and `i64(a[i]) < n` compares an i32 with an i64.
+fn test(f: &Func, v: V, lane: i64, memo: &mut HashMap<V, Range>) -> Option<Test> {
+    let (cc, a, b) = match f.ops[v as usize] {
+        Op::FCmp(cc, a, b) => return (f.ty[a as usize].size() == lane).then_some(Test { cc, a, b, flip: false, not: false }),
+        Op::Cmp(cc, a, b) => (cc, a, b),
+        _ => return None,
+    };
+    let unsigned = matches!(cc, CC::B | CC::Be | CC::A | CC::Ae);
+    let mut all = |sign: bool| whole(f, a, lane, sign, memo) && whole(f, b, lane, sign, memo);
+    let signed = all(true);
+    let flip = if unsigned && lane == 8 { true } else if signed && !unsigned { false } else if all(false) { true } else { return None };
+    let (cc, a, b, not) = match cc {
+        CC::Gt | CC::A => (CC::Gt, a, b, false), CC::Lt | CC::B => (CC::Gt, b, a, false),
+        CC::Le | CC::Be => (CC::Gt, a, b, true), CC::Ge | CC::Ae => (CC::Gt, b, a, true),
+        // Equal lanes are equal however they are read.
+        CC::Eq | CC::Ne => return Some(Test { cc: CC::Eq, a, b, flip: false, not: cc == CC::Ne }),
+    };
+    Some(Test { cc, a, b, flip, not })
+}
+
+/// A loop that can be computed in lanes of `lane` bytes: its counter and that parameter's position, the
+/// limit, every value of the body, what it carries, and the plan.
+struct Ready { iv: V, at: usize, bound: V, inside: HashSet<V>, reds: Vec<Reduction>, lane: i64, planned: Planned }
+/// Whether the loop of block `h` alone will be vectorised.
+pub fn fits(f: &Func, h: B) -> bool { examine(f, h, 1).is_some() }
+/// Everything that decides whether a loop is vectorised, with the narrowest exact lane of at least
+/// `min` bytes. Changes nothing.
+fn examine(f: &Func, h: B, min: i64) -> Option<Ready> {
     let bl = f.blocks[h].clone();
     let Term::Br(c, t, ta, exit, ea) = &bl.term else { return None };
     if *t != h || *exit == h { return None; }
@@ -346,10 +378,20 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
     if ea.iter().any(escapes) { return None; }
     if f.blocks.iter().enumerate().any(|(b, o)| b != h && (o.term.uses().iter().any(escapes) || o.ins.iter().any(|&v| f.ops[v as usize].uses().iter().any(escapes)))) { return None; }
     // `known` holds the ranges the plan was made with: emitting must decide from the very same ones.
-    let (lane, Planned { plan, stores, loads, mut known, partials }) = [1i64, 2, 4, 8].into_iter().filter(|&w| w >= min).find_map(|w| plan_at(f, &bl, &inside, iv, &reds, w).map(|p| (w, p)))?;
-    let vf = 32 / lane;
+    let (lane, planned) = [1i64, 2, 4, 8].into_iter().filter(|&w| w >= min).find_map(|w| plan_at(f, &bl, &inside, iv, &reds, w).map(|p| (w, p)))?;
     // Dependences: a stored array may only be read at the very same position.
-    for (r, b, o) in &stores { for (r2, b2, o2) in loads.iter().chain(&stores) { if r == r2 && (b != b2 || o != o2) { return None; } } }
+    for (r, b, o) in &planned.stores { for (r2, b2, o2) in planned.loads.iter().chain(&planned.stores) { if r == r2 && (b != b2 || o != o2) { return None; } } }
+    Some(Ready { iv, at, bound, inside, reds, lane, planned })
+}
+
+/// Vectorises the loop with the narrowest lane of at least `min` bytes that is exact. Returns that
+/// lane and the block that decides whether the loop is long enough.
+fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
+    let Ready { iv, at, bound, inside, reds, lane, planned: Planned { plan, tests, stores, mut known, partials, .. } } = examine(f, h, min)?;
+    let bl = f.blocks[h].clone();
+    let Term::Br(c, _, ta, exit, ea) = &bl.term else { unreachable!() };
+    let others = || (0..bl.params.len()).filter(|&k| k != at);
+    let vf = 32 / lane;
 
     // A loop that tests at the bottom may be entered with the counter at or past the limit.
     let order = rpo(f);
@@ -388,6 +430,15 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
             let t = f.ty[x as usize]; let s = mk(f, Op::VSplat(src), t, vf); pins.push(s); s
         })
     };
+    let mut constant = HashMap::new();
+    // A vector of one integer in every lane, made once, before the loop.
+    let mut fill = |f: &mut Func, c: i64, width: i64, pins: &mut Vec<V>| -> V {
+        *constant.entry((c, width)).or_insert_with(|| { let k = mk(f, Op::CI(c), P::I64, 1); let s = mk(f, Op::VSplat(k), P::I64, 32 / width); pins.extend([k, s]); s })
+    };
+    // Values with the top bit of their lanes inverted, for comparisons of unsigned lanes.
+    let mut inverted: HashMap<V, V> = HashMap::new();
+    // Masks for conditions that the loop does not change.
+    let mut fixed: HashMap<V, V> = HashMap::new();
     for &v in bl.ins.iter().filter(|v| !skip.contains(v)) {
         let mut o = f.ops[v as usize].clone();
         let t = f.ty[v as usize];
@@ -419,8 +470,35 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
             // Nothing to do if the type is at least as wide as the lane, or the value already fits it.
             Op::Un(UO::Wrap, a) if t.size() >= lane || within(range(f, a, &mut known), t.range()) => { let a = vec_of(f, a, &m, &mut pins); m.insert(v, a); continue }
             Op::Un(o, a) => { let a = vec_of(f, a, &m, &mut pins); mk(f, Op::VUn(o, a), t, vf) }
-            Op::Cmp(..) => { m.insert(v, v); continue }
-            Op::Sel(c, x, y) => { let Op::Cmp(cc, a, b) = f.ops[c as usize] else { unreachable!() }; let q = [a, b, x, y].map(|z| vec_of(f, z, &m, &mut pins)); mk(f, Op::VSel(cc, q), t, vf) }
+            // A mask. What uses it knows from `tests` whether it means the opposite.
+            Op::Cmp(..) | Op::FCmp(..) => {
+                let Test { cc, a, b, flip, .. } = tests[&v];
+                let [a, b] = [a, b].map(|x| {
+                    if !flip { return vec_of(f, x, &m, &mut pins); }
+                    if let Some(&w) = inverted.get(&x) { return w; }
+                    let top = i64::MIN >> (64 - 8 * lane);
+                    let w = if let Op::CI(c) = f.ops[x as usize] { fill(f, c ^ top, lane, &mut pins) } else {
+                        let (y, k) = (vec_of(f, x, &m, &mut pins), fill(f, top, lane, &mut pins));
+                        let w = mk(f, Op::VBin(BO::Xor, y, k), P::I64, vf);
+                        if inside.contains(&x) { out.push(w) } else { pins.push(w) }
+                        w
+                    };
+                    inverted.insert(x, w); w
+                });
+                mk(f, Op::VCmp(cc, a, b), P::I64, vf)
+            }
+            Op::Sel(c, x, y) => {
+                let (mask, not) = match tests.get(&c) {
+                    Some(test) => (m[&c], test.not),
+                    // Decided before the loop: the same answer in every lane.
+                    None => (*fixed.entry(c).or_insert_with(|| { let z = mk(f, Op::CI(0), P::I64, 1); let n = mk(f, Op::Bin(BO::Sub, z, c), P::I64, 1); let s = mk(f, Op::VSplat(n), P::I64, vf); pins.extend([z, n, s]); s }), false),
+                };
+                let (x, y) = if not { (y, x) } else { (x, y) };
+                let zero = |f: &Func, x: V| matches!(f.ops[x as usize], Op::CI(0) | Op::CF(0));
+                let o = if zero(f, y) { Op::VBin(BO::And, mask, vec_of(f, x, &m, &mut pins)) } else if zero(f, x) { Op::VBin(BO::AndN, mask, vec_of(f, y, &m, &mut pins)) }
+                    else { let (x, y) = (vec_of(f, x, &m, &mut pins), vec_of(f, y, &m, &mut pins)); Op::VSel(mask, x, y) };
+                mk(f, o, t, vf)
+            }
             _ => unreachable!(),
         };
         m.insert(v, n); out.push(n);
@@ -428,11 +506,6 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
     // The partial results: one vector for each reduction, which starts with the value that changes
     // nothing. What the reduction held before the loop joins them after it.
     let (mut acc, mut acc_next, mut start) = (vec![], vec![], vec![]);
-    let mut constant = HashMap::new();
-    // A vector of one integer in every lane, made once, before the loop.
-    let mut fill = |f: &mut Func, c: i64, width: i64, pins: &mut Vec<V>| -> V {
-        *constant.entry((c, width)).or_insert_with(|| { let k = mk(f, Op::CI(c), P::I64, 1); let s = mk(f, Op::VSplat(k), P::I64, 32 / width); pins.extend([k, s]); s })
-    };
     for (r, p) in reds.iter().zip(&partials) {
         let (t, lanes) = (if p.ty.float() { p.ty } else { P::I64 }, 32 / p.wide);
         let first = match p.neutral { Op::CI(c) => fill(f, c, p.wide, &mut pins), ref o => { let k = mk(f, o.clone(), t, 1); let s = mk(f, Op::VSplat(k), t, lanes); pins.extend([k, s]); s } };
@@ -482,8 +555,7 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
                     }
                 };
             }
-            let o = if *minus { Op::VBin(BO::Sub, sum, x) } else { join(p.op, sum, x, lanes) };
-            sum = put(f, o, of(p.wide));
+            sum = if *minus { put(f, Op::VBin(BO::Sub, sum, x), of(p.wide)) } else { join(p.op, sum, x, lanes, &mut |o| put(f, o, of(p.wide))) };
         }
         acc.push(a); acc_next.push(sum); start.push(first);
         debug_assert!(f.ty[r.param as usize].size() <= p.wide || !matches!(p.op, BO::Add));
@@ -570,7 +642,7 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
         let mut merge = vec![];
         let merged: Vec<V> = own_next.iter().zip(&partials).map(|(o, p)| {
             let mut left = o.clone();
-            while left.len() > 1 { left = left.chunks(2).map(|c| { let (t, l) = (f.ty[c[0] as usize], f.lanes[c[0] as usize] as i64); let v = mk(f, join(p.op, c[0], c[1], l), t, l); merge.push(v); v }).collect(); }
+            while left.len() > 1 { left = left.chunks(2).map(|c| { let (t, l) = (f.ty[c[0] as usize], f.lanes[c[0] as usize] as i64); join(p.op, c[0], c[1], l, &mut |o| { let v = mk(f, o, t, l); merge.push(v); v }) }).collect(); }
             left[0]
         }).collect();
         merge.push(one);
@@ -583,25 +655,23 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
 }
 
 type Access = Vec<(V, V, i64)>;
-/// What each instruction becomes, the stores and loads as (root, base, offset), the ranges this
+/// What each instruction becomes, how each comparison is made, the stores and loads as (root, base, offset), the ranges this
 /// rests on, and how each reduction is computed.
-struct Planned { plan: HashMap<V, Plan>, stores: Access, loads: Access, known: HashMap<V, Range>, partials: Vec<Partial> }
+struct Planned { plan: HashMap<V, Plan>, tests: HashMap<V, Test>, stores: Access, loads: Access, known: HashMap<V, Range>, partials: Vec<Partial> }
 /// Decides what each instruction of the loop body becomes with lanes of `lane` bytes, or that the
 /// body cannot be computed exactly in them.
 fn plan_at(f: &Func, bl: &Block, inside: &HashSet<V>, iv: V, reds: &[Reduction], lane: i64) -> Option<Planned> {
     let Term::Br(c, ..) = bl.term else { return None };
-    let bits = 8 * lane as u32;
     // iv, or iv + constant
     let affine = |v: V| -> Option<i64> { if v == iv { return Some(0); } match f.ops[v as usize] { Op::Bin(BO::Add, a, k) if a == iv => if let Op::CI(c) = f.ops[k as usize] { Some(c) } else { None }, _ => None } };
     let mut memo = HashMap::new();
     // Values that depend on loaded data become vectors; the rest is address arithmetic.
     let mut plan: HashMap<V, Plan> = HashMap::new();
+    let mut tests = HashMap::new();
     let (mut stores, mut loads): (Access, Access) = (vec![], vec![]);
     // Floating-point lanes are exactly the element.
     let element = |t: P| if t.float() { t.size() == lane } else { t.size() <= lane };
     let skip: HashSet<V> = reds.iter().flat_map(|r| &r.path).copied().collect();
-    // Whether an operand can be read as a whole signed value.
-    let fits_s = |v: V, memo: &mut HashMap<V, Range>| within(range(f, v, memo), signed(bits));
     // In order, so that each range is found from ranges already known, however long the body.
     for &v in &bl.ins { range(f, v, &mut memo); }
     for &v in bl.ins.iter().filter(|v| !skip.contains(v)) {
@@ -642,16 +712,12 @@ fn plan_at(f: &Func, bl: &Block, inside: &HashSet<V>, iv: V, reds: &[Reduction],
                 Plan::Vector
             }
             Op::Un(UO::Sqrt, a) if is_v(a) => { if t.size() != lane { return None; } Plan::Vector }
-            // A comparison is only allowed as the condition of a selection. Lanes compare as signed
-            // integers, so both sides must be exact there. Each side is judged by itself: widening
-            // conversions are gone by now, and `i64(a[i]) < n` compares an i32 with an i64.
-            Op::Cmp(cc, a, b) if is_v(a) || is_v(b) => {
-                // In 32-bit lanes a value of a type up to i32 is exact.
-                let typed = |x: V| lane == 4 && !matches!(f.ops[x as usize], Op::CI(_)) && { let t = f.ty[x as usize]; t.size() <= 4 && t != P::U32 };
-                if matches!(cc, CC::B | CC::Be | CC::A | CC::Ae) || !(typed(*a) || fits_s(*a, &mut memo)) || !(typed(*b) || fits_s(*b, &mut memo)) { return None; }
+            // A comparison is only allowed as the condition of a selection.
+            Op::Cmp(_, a, b) | Op::FCmp(_, a, b) if is_v(a) || is_v(b) => { tests.insert(v, test(f, v, lane, &mut memo)?); Plan::Vector }
+            Op::Sel(x, a, b) if is_v(x) || (!inside.contains(x) && (is_v(a) || is_v(b))) => {
+                if (is_v(x) && !tests.contains_key(x)) || (t.float() && t.size() != lane) { return None; }
                 Plan::Vector
             }
-            Op::Sel(x, _, _) if is_v(x) => { if !matches!(f.ops[*x as usize], Op::Cmp(..)) || (t.float() && t.size() != lane) { return None; } Plan::Vector }
             Op::Bin(..) | Op::Cmp(..) | Op::Un(UO::Wrap, _) => Plan::Scalar,
             _ => return None,
         };
@@ -662,10 +728,10 @@ fn plan_at(f: &Func, bl: &Block, inside: &HashSet<V>, iv: V, reds: &[Reduction],
     // only be the condition of a selection.
     for &v in bl.ins.iter().filter(|v| !skip.contains(v)) { if v != c && matches!(plan[&v], Plan::Vector) { let us = match &f.ops[v as usize] { Op::Load(..) => vec![], Op::Store(_, _, _, x) => vec![*x], o => o.uses() };
         let cond = if let Op::Sel(c, ..) = &f.ops[v as usize] { Some(*c) } else { None };
-        if us.iter().any(|u| Some(*u) != cond && matches!(f.ops[*u as usize], Op::Cmp(..))) || us[1.min(us.len())..].iter().any(|u| Some(*u) == cond && cond.is_some()) { return None; }
+        if us.iter().any(|u| Some(*u) != cond && tests.contains_key(u)) || us[1.min(us.len())..].iter().any(|u| Some(*u) == cond && cond.is_some()) { return None; }
         for u in us { if inside.contains(&u) && !matches!(plan.get(&u), Some(Plan::Vector)) && !matches!(f.ops[u as usize], Op::CI(_) | Op::CF(_)) { return None; } } } }
     let partials = reds.iter().map(|r| partial(f, r, lane, &plan, inside, &mut memo)).collect::<Option<_>>()?;
-    Some(Planned { plan, stores, loads, known: memo, partials })
+    Some(Planned { plan, tests, stores, loads, known: memo, partials })
 }
 
 #[cfg(test)]

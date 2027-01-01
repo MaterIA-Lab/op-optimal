@@ -26,6 +26,8 @@ pub struct Asm {
     pool_fix: Vec<(usize, usize)>, /// Position in `code` and how many gaps come before it.
     labels: Vec<Option<(usize, usize)>>, gaps: Vec<Gap>, fix: Vec<(usize, usize)>,
     str_fix: Vec<(usize, usize)>,
+    /// Some instruction reads 16 bytes at an 8-byte constant.
+    wide: bool,
 }
 /// Bytes that are chosen when all the code is known. `code` holds nothing for them.
 struct Gap { at: usize, kind: Fill }
@@ -131,6 +133,8 @@ pub const BSS_SIZE: u64 = 4096;
 const _: () = assert!((ARGS - BSS) as u64 + 8 * (crate::sema::MAX_PARAMS as u64 + 1) <= BSS_SIZE);
 
 fn cc(c: CC) -> u8 { match c { CC::Eq => 4, CC::Ne => 5, CC::Lt => 12, CC::Ge => 13, CC::Le => 14, CC::Gt => 15, CC::B => 2, CC::Ae => 3, CC::Be => 6, CC::A => 7 } }
+/// The ordered comparison as vcmpss and its relatives number it: false if either side is a NaN, but for `Ne`.
+fn predicate(c: CC) -> u8 { match c { CC::Eq => 0, CC::Lt => 1, CC::Le => 2, CC::Ne => 4, CC::Ge => 13, _ => 14 } }
 fn isx(p: P) -> bool { p.float() }
 fn isv(f: &Func, v: V) -> bool { f.lanes[v as usize] > 1 }
 
@@ -209,6 +213,7 @@ fn takes_memory(f: &Func, u: V, x: V) -> bool {
             konst(o).is_none() && (t.size() == 8 || (t.size() == 4 && f.ty[o as usize] == t))
         },
         Op::FCmp(c, a, b) => a != b && x == if matches!(c, CC::Lt | CC::Le) { a } else { b },
+        Op::VCmp(_, a, b) => a != b && b == x && t.size() == 32 / f.lanes[x as usize] as i64,
         Op::VBin(o, a, b) => a != b && t.size() == 32 / f.lanes[x as usize] as i64 && (b == x || (!t.float() && commutes(o))),
         _ => false,
     }
@@ -472,6 +477,16 @@ impl Ctx<'_> {
         if let L::I(c) = self.l(v) { self.a.mov_imm(RAX, c); self.a.rm(&[0x85], RAX, M::Reg(RAX)); return 5; }
         let r = self.reg(v, RAX); self.a.op(&[], false, &[0x85], r, M::Reg(r), false, 0); 5
     }
+    /// The address of a constant counts from the end of the instruction, here one byte further on.
+    fn pool_trail(&mut self, m: M) { if let M::Pool(_) = m { let n = self.a.pool_fix.len() - 1; let at = self.a.pool_fix[n].0; self.a.code[at..at + 4].copy_from_slice(&(-1i32).to_le_bytes()); } }
+    /// xmm14: all ones if `a c b`, else zeros.
+    fn fmask(&mut self, c: CC, a: V, b: V) {
+        let s = self.f.ty[a as usize] == P::F32;
+        let r = self.xreg(a, X14); let m = match self.folded_load(b) { Some(m) => m, None => self.xm(b) };
+        self.a.vex(if s { 2 } else { 3 }, 1, false, false, 0xC2, X14, r, m);
+        self.a.b(&[predicate(c)]);
+        self.pool_trail(m);
+    }
     fn is_load(&self, v: V) -> bool { self.fold[v as usize] && matches!(self.f.ops[v as usize], Op::Load(..) | Op::VLoad(..)) }
     fn trap(&mut self, c: u8, id: u32) { let l = self.a.label(); self.traps.push((l, id)); self.a.jcc(c, l); }
 
@@ -559,8 +574,8 @@ impl Ctx<'_> {
         if self.fold[v as usize] { return; }
         let t = self.f.ty[v as usize];
         match self.f.ops[v as usize].clone() {
-            Op::Param | Op::Nop | Op::CF(_) => {}
-            o @ (Op::VLoad(..) | Op::VStore(..) | Op::VBin(..) | Op::VShift(..) | Op::VUn(..) | Op::VSplat(_) | Op::VSel(..) | Op::VWide(..)) => self.vins(v, o),
+            Op::Param | Op::Nop | Op::Here | Op::CF(_) => {}
+            o @ (Op::VLoad(..) | Op::VStore(..) | Op::VBin(..) | Op::VShift(..) | Op::VUn(..) | Op::VSplat(_) | Op::VCmp(..) | Op::VSel(..) | Op::VWide(..)) => self.vins(v, o),
             Op::VFold(o, a) => self.vfold(v, o, a),
             Op::VLane(k, a) => {
                 let (x, d) = (self.vreg(a, X14), self.dst(v));
@@ -598,13 +613,29 @@ impl Ctx<'_> {
                 let d = self.dst(v); self.a.op(&[], false, &[0x0F, 0x90 | k], 0, M::Reg(RAX), true, 0); self.extend(P::U8, d, M::Reg(RAX)); self.done(v, d);
             }
             Op::FCmp(c, a, b) => {
-                let s = self.f.ty[a as usize] == P::F32;
-                let r = self.xreg(a, X14); let m = self.xm(b); let d = self.dst(v);
-                self.a.vex(if s { 2 } else { 3 }, 1, false, false, 0xC2, X14, r, m);
-                self.a.b(&[match c { CC::Eq => 0, CC::Lt => 1, CC::Le => 2, CC::Ne => 4, CC::Ge => 13, _ => 14 }]);
-                if let M::Pool(_) = m { let n = self.a.pool_fix.len() - 1; let at = self.a.pool_fix[n].0; self.a.code[at..at + 4].copy_from_slice(&(-1i32).to_le_bytes()); }
+                let d = self.dst(v);
+                self.fmask(c, a, b);
                 self.a.vex(1, 1, false, false, 0x7E, X14, 0, M::Reg(d)); self.a.op(&[], false, &[0x83], 4, M::Reg(d), false, 1); self.a.b(&[1]);
                 self.done(v, d);
+            }
+            Op::Sel(c, a, b) if isx(t) => {
+                // A mask in xmm14, then vblendvps or vblendvpd, which read the top bit.
+                match self.f.ops[c as usize] {
+                    // Folded, its operands are read here. The one that may be in memory goes second.
+                    Op::FCmp(o, p, q) if self.fold[c as usize] => { let (p, q, o) = if matches!(o, CC::Lt | CC::Le) { (q, p, o.swap()) } else { (p, q, o) }; self.fmask(o, p, q); }
+                    _ => {
+                        let k = self.cond(c);
+                        self.a.op(&[], false, &[0x0F, 0x90 | k], 0, M::Reg(RAX), true, 0); self.extend(P::U8, RAX, M::Reg(RAX));
+                        self.a.op(&[], true, &[0xF7], 3, M::Reg(RAX), false, 0); // neg
+                        self.a.vex(1, 1, true, false, 0x6E, X14, 0, M::Reg(RAX));
+                    }
+                }
+                let d = self.xdst(v); let y = self.xreg(b, X15);
+                // A constant is 8 bytes and this reads 16: put it in a register if one is free, or make room.
+                let m = match self.l(a) { L::C(..) if y != X15 || d != X15 => { let r = if y != X15 { X15 } else { d }; self.mv(L::X(r), self.l(a)); M::Reg(r) } L::C(..) => { self.a.wide = true; self.xm(a) } _ => self.xm(a) };
+                self.a.vex(1, 3, false, false, if t == P::F32 { 0x4A } else { 0x4B }, d, y, m); self.a.b(&[X14 << 4]);
+                self.pool_trail(m);
+                self.xdone(v, d);
             }
             Op::Sel(c, a, b) => {
                 let k = self.cond(c); let d = self.dst(v);
@@ -724,15 +755,18 @@ impl Ctx<'_> {
                 if k == 0 { if d != x { self.a.vex(2, 1, false, true, 0x6F, d, 0, M::Reg(x)); } }
                 else { self.vshift(BO::Shl, w, d, x, k); self.vshift(if t.signed() { BO::Sar } else { BO::Shr }, w, d, d, k); }
             }
-            Op::VSel(cc, [a, b, x, y]) => {
-                // Only "greater than" and "equal" exist; the others swap operands or results.
-                // vpcmpgt and vpcmpeq.
-                let (mm, gt, eq) = match w { 1 => (1, 0x64, 0x74), 2 => (1, 0x65, 0x75), 4 => (1, 0x66, 0x76), _ => (2, 0x37, 0x29) };
-                let (a, b, x, y, op) = match cc { CC::Gt => (a, b, x, y, gt), CC::Lt => (b, a, x, y, gt), CC::Le => (a, b, y, x, gt), CC::Ge => (b, a, y, x, gt), CC::Eq => (a, b, x, y, eq), _ => (a, b, y, x, eq) };
-                let p = self.vreg(a, X14); let m = self.vrm(b);
-                self.a.vex(1, mm, false, true, op, X14, p, m);
-                let y = self.vreg(y, X15); let m = self.vrm(x);
-                self.a.vex(1, 3, false, true, 0x4C, d, y, m); self.a.b(&[X14 << 4]); // vpblendvb
+            Op::VCmp(c, a, b) => {
+                let x = self.vreg(a, X14); let m = match self.folded_load(b) { Some(m) => m, None => self.vrm(b) };
+                if self.f.ty[a as usize].float() { self.a.vex((w == 8) as u8, 1, false, true, 0xC2, d, x, m); self.a.b(&[predicate(c)]); } // vcmpps, vcmppd
+                else {
+                    // vpcmpgt and vpcmpeq.
+                    let (mm, gt, eq) = match w { 1 => (1, 0x64, 0x74), 2 => (1, 0x65, 0x75), 4 => (1, 0x66, 0x76), _ => (2, 0x37, 0x29) };
+                    self.a.vex(1, mm, false, true, match c { CC::Gt => gt, CC::Eq => eq, _ => unreachable!("vector comparison {c:?}") }, d, x, m);
+                }
+            }
+            Op::VSel(k, x, y) => {
+                let k = self.vreg(k, X14); let y = self.vreg(y, X15); let m = self.vrm(x);
+                self.a.vex(1, 3, false, true, 0x4C, d, y, m); self.a.b(&[k << 4]); // vpblendvb
             }
             _ => unreachable!(),
         }
@@ -743,7 +777,7 @@ impl Ctx<'_> {
         let pd = (w == 8) as u8;
         match o {
             BO::FAdd | BO::FAddR => (pd, 1, 0x58), BO::FSub => (pd, 1, 0x5C), BO::FMul | BO::FMulR => (pd, 1, 0x59), BO::FDiv => (pd, 1, 0x5E), BO::FMin => (pd, 1, 0x5D), BO::FMax => (pd, 1, 0x5F),
-            BO::And => (1, 1, 0xDB), BO::Or => (1, 1, 0xEB), BO::Xor => (1, 1, 0xEF),
+            BO::And => (1, 1, 0xDB), BO::AndN => (1, 1, 0xDF), BO::Or => (1, 1, 0xEB), BO::Xor => (1, 1, 0xEF),
             BO::Add => (1, 1, match w { 1 => 0xFC, 2 => 0xFD, 4 => 0xFE, _ => 0xD4 }), BO::Sub => (1, 1, match w { 1 => 0xF8, 2 => 0xF9, 4 => 0xFA, _ => 0xFB }),
             BO::Mul if w == 2 => (1, 1, 0xD5), BO::Mul if w == 4 => (1, 2, 0x40), BO::HiU if w == 2 => (1, 1, 0xE4), BO::HiS if w == 2 => (1, 1, 0xE5),
             BO::MinS => match w { 1 => (1, 2, 0x38), 2 => (1, 1, 0xEA), 4 => (1, 2, 0x39), _ => unreachable!() },
@@ -879,6 +913,7 @@ pub fn module(fns: &[Func], main: usize, msgs: &[String], strs: &[Vec<u8>], stre
     while a.code.len() % 16 != 0 { a.code.push(0xCC); }
     let pool = a.code.len();
     for v in a.pool.clone() { a.code.extend(v.to_le_bytes()); }
+    if a.wide { a.code.extend([0; 8]); }
     // The stored value is the (negative) number of immediate bytes after the displacement.
     for (at, i) in &a.pool_fix { let t = i32::from_le_bytes(a.code[*at..*at + 4].try_into().unwrap()); let r = (pool + i * 8) as i64 - (*at as i64 + 4) + t as i64; a.code[*at..*at + 4].copy_from_slice(&(r as i32).to_le_bytes()); }
     let mut off = vec![];
