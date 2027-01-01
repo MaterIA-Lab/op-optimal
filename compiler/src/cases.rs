@@ -41,10 +41,12 @@ pub fn subst(p: &Poly, is: &HashMap<u32, Poly>) -> Option<Poly> {
 struct Search<'a> { range: &'a dyn Fn(u32) -> (i128, i128), left: usize }
 
 /// Proves `goal >= 0` from the facts, or returns the first case where that fails.
-pub fn prove(facts: &[Fact], goal: &Poly, range: &dyn Fn(u32) -> (i128, i128)) -> Result<(), Open> {
+pub fn prove(facts: &[Fact], goal: &Poly, range: &dyn Fn(u32) -> (i128, i128)) -> Result<(), Open> { prove_within(ATTEMPTS, facts, goal, range) }
+/// The same with another limit on the attempts.
+pub fn prove_within(attempts: usize, facts: &[Fact], goal: &Poly, range: &dyn Fn(u32) -> (i128, i128)) -> Result<(), Open> {
     let (mut ge, mut splits) = (vec![], vec![]);
     for f in facts { match f { Fact::Ge(p) => ge.push(p.clone()), Fact::Either(s) => splits.push(s) } }
-    Search { range, left: ATTEMPTS }.go(ge, goal.clone(), splits, &HashMap::new(), &mut vec![])
+    Search { range, left: attempts }.go(ge, goal.clone(), splits, &HashMap::new(), &mut vec![])
 }
 
 impl Search<'_> {

@@ -20,8 +20,8 @@ def one(f):
         if p.returncode != int(h.get("exit", 0)): return name, f"exit {p.returncode}: {p.stderr}"
         if p.stdout.rstrip("\n") != h["out"]: return name, f"wanted {h['out']!r}, got {p.stdout!r}"
         if h.get("err", "") not in p.stderr: return name, f"stderr {p.stderr!r}"
-        for n in range(1, int(h.get("stress", 0)) + 1):  # the same result with values placed at random
-            c = subprocess.run([OPT, "build", f, "-o", d + "/x", f"--stress-alloc={n}"], capture_output=True, text=True, timeout=60)
+        for n in range(1, int(h.get("stress", 0)) + 1):  # the same with values placed at random, and every branch flattened that can be
+            c = subprocess.run([OPT, "build", f, "-o", d + "/x", f"--stress-alloc={n}", *["--all-branches"] * (n % 2)], capture_output=True, text=True, timeout=60)
             if c.returncode: return name, f"--stress-alloc={n}: {c.stderr[:300]}"
             q = subprocess.run([d + "/x"], capture_output=True, text=True, timeout=20)
             if (q.stdout, q.returncode) != (p.stdout, p.returncode): return name, f"--stress-alloc={n}: exit {q.returncode}, {q.stdout[:300]!r}"

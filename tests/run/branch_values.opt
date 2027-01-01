@@ -1,0 +1,51 @@
+//! out: 53687091175 1285994 9223372036854775808 0 4628293042053316608 13835058055282163712 2 4260979012 47 4609434218613702656 4609434218613702656 8825711592187107188
+//! stress: 3
+// Values that are only right where the condition holds, and floats at their edges.
+// `x + 1` fits an i32 only behind the condition; every turn computes it.
+fn next_over(n: i64, a: &[i32; n], k: i32) -> i64 { var c: i64 = 0; for i in 0..n { let x = a[i]; if x < 2147483647 { let y = x + 1; if y > k { c = c +% i64(y); } } } return c; }
+fn narrow(n: i64, a: &[i8; n], d: &mut [i8; n]) { for i in 0..n { let x = a[i]; if x < 100 { d[i] = (x + 27) >> 1; } else { d[i] = x - 100; } } }
+// Dividing by zero must stay behind its condition.
+fn ratios(n: i64, a: &[i64; n], b: &[i64; n]) -> i64 { var s: i64 = 0; for i in 0..n { let y = b[i]; if y > 0 { s = s +% a[i] / y; } } return s; }
+// No term at all: the sum keeps its start, also if that is -0.0.
+fn none(n: i64, a: &[f64; n], first: f64, k: f64) -> f64 { var s: f64 = first; for i in 0..n { if a[i] > k { s = s +~ a[i]; } } return s; }
+fn product(n: i64, a: &[f32; n], k: f32) -> f32 { var s: f32 = 1.0; for i in 0..n { if a[i] != k { s = s *~ a[i]; } } return s; }
+// Every comparison with a NaN is false, and `!=` is true.
+fn classes(n: i64, a: &[f64; n], d: &mut [i64; n]) {
+    for i in 0..n {
+        d[i] = 0;
+        if a[i] < 1.0 { d[i] = d[i] | 1; } if a[i] <= 1.0 { d[i] = d[i] | 2; } if a[i] > 1.0 { d[i] = d[i] | 4; } if a[i] >= 1.0 { d[i] = d[i] | 8; } if a[i] == 1.0 { d[i] = d[i] | 16; } if a[i] != 1.0 { d[i] = d[i] | 32; }
+    }
+}
+fn flipped(n: i64, a: &[f64; n], d: &mut [i64; n]) { for i in 0..n { if !(a[i] < 1.0) { d[i] = 1; } else { d[i] = 2; } } }
+// Comparisons of the largest numbers of each unsigned type.
+fn top8(n: i64, a: &[u8; n], k: u8) -> i64 { var c: i64 = 0; for i in 0..n { if a[i] >= k { c = c +% 1; } if a[i] < 3 { c = c +% 1000; } } return c; }
+fn top32(n: i64, a: &[u32; n], k: u32) -> u32 { var c: u32 = 0; var m: u32 = 4294967295; for i in 0..n { if a[i] <= k { c = c +% a[i]; } if a[i] > 5 { m = min(m, a[i]); } } return c ^ m; }
+fn top64(n: i64, a: &[u64; n], k: u64) -> u64 { var c: u64 = 0; for i in 0..n { if a[i] > k { c = c +% 1; } } return c; }
+// `select` on floats, alone and in a loop, with its condition on integers, on floats and kept.
+fn pick(n: i64, a: &[f32; n], b: &[i32; n], d: &mut [f32; n], k: bool) { for i in 0..n { d[i] = select(b[i] > 3, a[i], select(a[i] >= 0.0, select(k, 2.5, a[i]), -1.5)); } }
+fn larger(x: f64, y: f64) -> f64 { return select(x > y || x != x, x, y); }
+fn main() -> i32 effects io, alloc {
+    region {
+        let N: i64 = 75;
+        let a = alloc [i32; N]; let b = alloc [i8; N]; let d = alloc [i8; N]; let x = alloc [f64; N]; let y = alloc [f32; N]; let z = alloc [f32; N]; let e = alloc [i64; N]; let p = alloc [i64; N]; let q = alloc [i64; N];
+        let u = alloc [u8; N]; let v = alloc [u32; N]; let w = alloc [u64; N];
+        for i in 0..N {
+            a[i] = 2147483647 - i32(i % 3); b[i] = i8(127 - i * 3); x[i] = f64(i % 5) * 0.5; y[i] = f32(i % 4) * 0.5 - 0.5; p[i] = i * 1000; q[i] = i % 4;
+            u[i] = u8(255 - i * 3); v[i] = 4294967295 - u32(i) * 50000000; w[i] = 18446744073709551615 - u64(i) * 200000000000000000;
+            if i % 7 == 2 { x[i] = 0.0 / 0.0; y[i] = 0.0 / 0.0; }
+        }
+        print_i64(next_over(_, &a, 2147483646)); print(_, " "); print_i64(ratios(_, &p, &q)); print(_, " ");
+        print_u64(bits(none(_, &x, -0.0, 99.0))); print(_, " "); print_u64(bits(none(_, &x, 0.0, 99.0))); print(_, " "); print_u64(bits(none(_, &x, 1.0, 1.5))); print(_, " ");
+        for i in 0..N { if y[i] == 0.0 || y[i] != y[i] { y[i] = 1.0; } if y[i] == 0.5 { y[i] = -1.0; } } y[70] = 2.0;
+        print_u64(bits(f64(product(_, &y, -0.5)))); print(_, " ");
+        print_i64(top8(_, &u, 250)); print(_, " "); print_u64(u64(top32(_, &v, 4000000000))); print(_, " "); print_u64(top64(_, &w, 9223372036854775807)); print(_, " ");
+        print_u64(bits(larger(x[1], x[3]))); print(_, " "); print_u64(bits(larger(x[3], x[1]))); print(_, " ");
+        var h: u64 = 0;
+        narrow(_, &b, &mut d); classes(_, &x, &mut e); for i in 0..N { h = (h *% 31 +% u64%(d[i])) *% 31 +% u64%(e[i]); }
+        flipped(_, &x, &mut e); pick(_, &y, &a, &mut z, h > 5); for i in 0..N { h = (h *% 31 +% u64%(e[i])) *% 31 +% bits(f64(z[i])); }
+        for i in 0..N { a[i] = i32(i % 7); y[i] = f32(i % 5) - 2.0; } pick(_, &y, &a, &mut z, h > 5); for i in 0..N { h = h *% 31 +% bits(f64(z[i])); }
+        pick(_, &y, &a, &mut z, h < 5); for i in 0..N { h = h *% 31 +% bits(f64(z[i])); }
+        print_u64(h); newline();
+    }
+    return 0;
+}

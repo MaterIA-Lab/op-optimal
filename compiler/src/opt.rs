@@ -3,11 +3,15 @@
 use crate::ir::*;
 use std::collections::{HashMap, HashSet};
 
-pub fn run(fns: &mut Vec<Func>, vectorise: bool) {
+/// `all`: turn every branch that can be into a selection, also where that is slower.
+pub fn run(fns: &mut Vec<Func>, vectorise: bool, all: bool) {
     for f in fns.iter_mut() { clean(f); }
     inline(fns);
     for f in fns.iter_mut() {
         for _ in 0..3 { clean(f); split_addr(f); gvn(f); licm(f); }
+        clean(f); gvn(f); clean(f);
+        if vectorise || all { crate::flatten::run(f, all, |f| { clean(f); split_addr(f); gvn(f); licm(f); clean(f); gvn(f); clean(f); }); }
+        crate::flatten::unmark(f);
         clean(f); gvn(f); clean(f);
         // The guards the vectoriser adds are often constant.
         let mut rest = vec![];
@@ -134,7 +138,7 @@ fn inline(fns: &mut Vec<Func>) {
     for i in 0..n { dfs(i, &g, &mut seen, &mut order); }
     for &i in &order {
         loop {
-            let size = |f: &Func| f.blocks.iter().map(|b| b.ins.len() + 1).sum::<usize>();
+            let size = |f: &Func| f.blocks.iter().map(|b| b.ins.iter().filter(|&&v| f.ops[v as usize] != Op::Here).count() + 1).sum::<usize>();
             let me = size(&fns[i]);
             let mut hit = None;
             'o: for (b, bl) in fns[i].blocks.iter().enumerate() { for (k, v) in bl.ins.iter().enumerate() { if let Op::Call(c, a) = &fns[i].ops[*v as usize] {
@@ -150,6 +154,7 @@ fn inline(fns: &mut Vec<Func>) {
             for (j, o) in callee.ops.iter().enumerate() { map[j] = f.val(o.clone(), callee.ty[j]); }
             for (p, a) in callee.params.iter().zip(&args) { map[*p as usize] = *a; }
             for (j, _) in callee.ops.iter().enumerate() { let id = map[j] as usize; if !callee.params.contains(&(j as V)) { let mut o = f.ops[id].clone(); o.map(&mut |x| map[x as usize]); f.ops[id] = o; } }
+            for (v, m) in &callee.free { f.free.insert(map[*v as usize], map[*m as usize]); }
             let cont = base + callee.blocks.len();
             for bl in &callee.blocks {
                 let mut t = bl.term.clone(); t.map(&mut |x| map[x as usize]);
@@ -281,7 +286,11 @@ fn simplify(f: &mut Func, v: V, pre: &mut Vec<V>) -> S {
             S::Keep
         }
         Op::Cmp(cc, a, b) => match (ci(f, a), ci(f, b)) { (Some(x), Some(y)) => S::New(Op::CI(cc.eval(x, y) as i64)), (Some(_), None) => S::New(Op::Cmp(cc.swap(), b, a)), _ if a == b => S::New(Op::CI(cc.eval(0, 0) as i64)), _ => S::Keep },
-        Op::Sel(c, a, b) => match ci(f, c) { Some(k) => S::Same(if k != 0 { a } else { b }), None if a == b => S::Same(a), _ => S::Keep },
+        Op::Sel(c, a, b) => match ci(f, c) { Some(k) => S::Same(if k != 0 { a } else { b }), None if a == b => S::Same(a), None => {
+            // The same choice made again, on a side where its answer is known.
+            let (x, y) = (match f.ops[a as usize] { Op::Sel(k, x, _) if k == c => x, _ => a }, match f.ops[b as usize] { Op::Sel(k, _, y) if k == c => y, _ => b });
+            if (x, y) != (a, b) { S::New(Op::Sel(c, x, y)) } else { S::Keep }
+        } },
         Op::PtrAdd(a, b, _) if ci(f, b) == Some(0) => S::Same(a),
         _ => S::Keep,
     }

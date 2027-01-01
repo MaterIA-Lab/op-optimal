@@ -1,0 +1,12 @@
+check geomean 1.017 of 45
+  1.15  8.58 ms  9.83 ms  tests/run/reductions.opt
+  1.09  4.66 ms  5.06 ms  tests/run/branches.opt
+  1.07  1.85 ms  1.98 ms  tests/run/regions.opt
+  1.07  2.88 ms  3.06 ms  tests/run/branch_guards_index.opt
+  1.05  1.93 ms  2.03 ms  tests/run/sieve.opt
+build geomean 1.058 of 45
+  1.74  42.62 ms  73.97 ms  tests/run/branches.opt
+  1.72  6.19 ms  10.64 ms  tests/run/branch_lengths.opt
+  1.10  3.38 ms  3.73 ms  tests/run/carried_check_between.opt
+  1.09  7.60 ms  8.32 ms  bench/kernels/sha256.opt
+  1.09  7.28 ms  7.95 ms  tests/run/branch_guards_index.opt

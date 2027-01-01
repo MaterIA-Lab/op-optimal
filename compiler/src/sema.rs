@@ -25,6 +25,13 @@ pub struct Module { pub fns: Vec<Func>, pub traps: Vec<Trap>, pub strs: Vec<Vec<
 
 struct Loop { brk: ir::B, cont: ir::B, vars: Vec<usize>, env_len: usize, regions: usize, facts: usize, breaks: Vec<Case>, inv: Vec<Expr>, step: Option<(V, V)> }
 
+/// Where the outermost branch around the current statement begins, in this turn of the innermost loop (or
+/// in the function): the `Op::Here` there, its block, and how many facts and values existed.
+#[derive(Clone, Copy)]
+struct Mark { here: V, at: ir::B, facts: usize, values: usize }
+/// Proof attempts to show that an index needs no branch. A failure only costs speed.
+const FREE_ATTEMPTS: usize = 20;
+
 /// What was not proved, for the message.
 enum Goal { Ge(Poly), Ne(Poly, Poly), /// Explained already, or with nothing to add.
     Said(Vec<String>) }
@@ -41,6 +48,8 @@ struct Cx<'a> {
     loops: Vec<Loop>, regions: Vec<V>, stats: Stats, pending: Vec<(Pos, String)>, ghost: bool,
     /// Evaluating a contract the other side already checked: obligations become facts.
     trust: bool,
+    /// Set while control depends on a branch.
+    mark: Option<Mark>,
 }
 type R<T> = Res<T>;
 
@@ -58,7 +67,7 @@ pub fn lower(prog: &Program) -> Result<Module, Vec<Diag>> {
     let mut m = Module { fns: vec![], traps: vec![], strs: vec![], report: vec![] };
     for d in &prog.fns {
         let mut cx = Cx { prog, ids: &ids, consts: &consts, traps: &mut m.traps, strs: &mut m.strs, decl: d, f: Func::new(&d.name, d.ret.as_ref().map(|t| t.p)), cur: 0, dead: false, depth: 0,
-            env: vec![], facts: vec![], poly: vec![], itv: vec![], names: HashMap::new(), origin: HashMap::new(), outer: None, explain: None, loops: vec![], regions: vec![], stats: Stats::default(), pending: vec![], ghost: false, trust: false };
+            env: vec![], facts: vec![], poly: vec![], itv: vec![], names: HashMap::new(), origin: HashMap::new(), outer: None, explain: None, loops: vec![], regions: vec![], stats: Stats::default(), pending: vec![], ghost: false, trust: false, mark: None };
         match cx.func() {
             Ok(()) => {
                 m.report.push(FnReport { name: d.name.clone(), std: d.std, proved: cx.stats.proved, trivial: cx.stats.trivial, pending: cx.pending });
@@ -485,6 +494,39 @@ impl<'a> Cx<'a> {
         self.require(CC::Lt, i, len, &format!("index into `{n}` is below its length"), pos)?;
         Ok((ptr, i, elem, m))
     }
+    /// Notes that the access `v` to `ptr[i]` is inside the array wherever its branch began, if that can be
+    /// proved from what was known there. The optimiser may then do it without waiting for the branch.
+    fn free(&mut self, v: V, ptr: V, i: V, len: V) {
+        let Some(m) = self.mark else { return };
+        if self.cur == m.at || self.dead || self.trust || self.ghost || ptr as usize >= m.values || len as usize >= m.values || !self.exact(i, m.values) { return; }
+        let goals = [Some(self.p(i)), self.diff(len, i, true)];
+        let ok = goals.iter().all(|g| g.as_ref().is_some_and(|g| {
+            // A value made behind the branch may owe its range to it.
+            g.keys().flatten().all(|&x| (x as usize) < m.values)
+                && (prove::as_const(g).is_some_and(|c| c >= 0) || cases::prove_within(FREE_ATTEMPTS, &self.facts[..m.facts], g, &|v| self.iv(v)).is_ok())
+        }));
+        if ok { self.f.free.insert(v, m.here); }
+    }
+    /// Whether the machine computes `v` as its polynomial says, modulo 2^64, whatever its operands are:
+    /// only 64-bit additions, subtractions and products of values that existed before `old`. An
+    /// operation that cuts its result to a type is exact only where its proof holds.
+    fn exact(&self, v: V, old: usize) -> bool {
+        (v as usize) < old || match self.f.ops[v as usize] {
+            Op::CI(_) => true,
+            Op::Bin(BO::Add | BO::Sub | BO::Mul, a, b) => self.exact(a, old) && self.exact(b, old),
+            Op::Un(UO::Wrap, a) => self.f.ty[v as usize].size() == 8 && self.exact(a, old),
+            _ => false,
+        }
+    }
+    /// Starts a branch, unless one is open already. Returns what to put back when it ends.
+    fn mark(&mut self) -> Option<Mark> {
+        let outer = self.mark;
+        if outer.is_none() && !self.dead {
+            let here = self.emit(Op::Here, P::Bool);
+            self.mark = Some(Mark { here, at: self.cur, facts: self.facts.len(), values: self.f.ops.len() });
+        }
+        outer
+    }
     fn cur_vals(&self, vars: &[usize]) -> Vec<V> { vars.iter().map(|&i| match &self.env[i].1 { Bind::S { v, .. } => *v, _ => unreachable!() }).collect() }
     /// Gives each variable a fresh block parameter, knowing only what its type guarantees.
     fn havoc(&mut self, vars: &[usize], origin: &str) -> Vec<V> {
@@ -542,10 +584,12 @@ impl<'a> Cx<'a> {
             }
             SK::Store(n, i, e) => {
                 let (ptr, i, elem, m) = self.index(n, i, pos)?;
+                let len = self.array(n, pos)?.1;
                 if !m { return err("E-MUT", pos, format!("`{n}` is a shared array; take it as `&mut`")); }
                 let v = self.expr(e, Some(elem.p))?;
                 self.fits(v, &elem, &format!("element stored in `{n}`"), pos)?;
-                self.emit(Op::Store(elem.p, ptr, i, v), P::Bool);
+                let s = self.emit(Op::Store(elem.p, ptr, i, v), P::Bool);
+                self.free(s, ptr, i, len);
                 Ok(())
             }
             SK::If(c, a, b) => {
@@ -553,12 +597,15 @@ impl<'a> Cx<'a> {
                 let old = self.f.ty.len();
                 let env0 = self.env.clone();
                 let nf = self.facts.len();
+                let outer = self.mark();
                 self.branch(c, bt, bf)?;
                 self.enter(bt); self.assume(c, true); let na = self.facts.len(); self.scoped(a)?;
                 let more = self.facts.len() > na;
                 let (ea, da, ca, fa) = (std::mem::replace(&mut self.env, env0.clone()), self.dead, self.cur, self.facts.split_off(nf));
                 self.enter(bf); self.assume(c, false); let na = self.facts.len(); self.scoped(b)?;
                 let more = more || self.facts.len() > na;
+                // If one side left, what follows still depends on the branch.
+                if da == self.dead { self.mark = outer; }
                 match (da, self.dead) {
                     (true, _) => {}
                     (false, true) => { self.env = ea; self.facts.truncate(nf); self.facts.extend(fa); self.enter(ca); }
@@ -602,8 +649,10 @@ impl<'a> Cx<'a> {
                 self.assume(c, true);
                 let nb = self.facts.len();
                 self.loops.push(Loop { brk: exit, cont, vars: vars.clone(), env_len: self.env.len(), regions: self.regions.len(), facts: nf, breaks: vec![], inv: inv.clone(), step: None });
+                let outer = self.mark.take();
                 self.scoped(body)?;
                 if !self.dead { self.go_continue(pos)?; }
+                self.mark = None;
                 // Latch: re-test at the bottom, so the loop has one branch per iteration.
                 // `continue` also lands here, so facts learned inside the body do not hold.
                 self.env = env0.clone();
@@ -611,6 +660,7 @@ impl<'a> Cx<'a> {
                 let ps = self.havoc(&vars, &format!("after a turn of the loop at {at}")); self.f.blocks[cont].params = ps.clone(); self.enter(cont);
                 for e in inv { self.assume(e, true); }
                 self.branch_args(c, (head, ps.clone()), (exit, ps))?;
+                self.mark = outer;
                 self.facts.truncate(nf);
                 let l = self.loops.pop().unwrap();
                 self.depth -= 1;
@@ -648,8 +698,10 @@ impl<'a> Cx<'a> {
                 self.declare(var, bind(i), pos)?;
                 for e in inv { self.assume(e, true); }
                 self.loops.push(Loop { brk: exit, cont, vars: vars.clone(), env_len: n0, regions: self.regions.len(), facts: nf, breaks: vec![], inv: inv.clone(), step: Some((i, b)) });
+                let outer = self.mark.take();
                 self.scoped(body)?;
                 if !self.dead { self.go_continue(pos)?; }
+                self.mark = outer;
                 self.facts.truncate(nf);
                 self.env = env0.clone();
                 let ps = self.havoc(&vars, &format!("after a turn of the loop at {at}")); self.f.blocks[cont].params = ps.clone(); self.enter(cont);
@@ -825,7 +877,9 @@ impl<'a> Cx<'a> {
             EK::Not(a) => { let v = self.expr(a, Some(P::Bool))?; if self.f.ty[v as usize] != P::Bool { return err("E-TYPE", pos, "`!` needs a bool"); } let o = self.int(1, P::Bool); let r = self.emit(Op::Bin(BO::Xor, v, o), P::Bool); if let Some(p) = lin(&self.p(v), -1, &cst(1), 1) { self.note(r, p, (0, 1)); } r }
             EK::Bin(BinOp::LAnd | BinOp::LOr, ..) => {
                 let (t, f, j) = (self.block(), self.block(), self.block());
+                let outer = self.mark();
                 self.branch(e, t, f)?;
+                self.mark = outer;
                 for (b, c) in [(t, 1), (f, 0)] { self.enter(b); let v = self.emit(Op::CI(c), P::Bool); self.term(Term::Jmp(j, vec![v])); }
                 let v = self.fresh(P::Bool, "", &format!("the condition at {}:{}", pos.line, pos.col)); self.f.blocks[j].params = vec![v]; self.enter(j); v
             }
@@ -846,6 +900,8 @@ impl<'a> Cx<'a> {
             EK::Index(n, i) => {
                 let (ptr, i, elem, _) = self.index(n, i, pos)?;
                 let v = self.emit(Op::Load(ptr, i), elem.p);
+                let len = self.array(n, pos)?.1;
+                self.free(v, ptr, i, len);
                 self.names.insert(v, format!("{n}[..]")); self.origin.insert(v, format!("the element read at {}:{}", pos.line, pos.col));
                 self.assume_ty(v, &elem);
                 v
@@ -1115,7 +1171,6 @@ impl<'a> Cx<'a> {
                 argc(3)?; let c = self.expr(&a[0], Some(P::Bool))?; let (x, y) = self.pair_as(&a[1], &a[2], want)?;
                 if self.f.ty[c as usize] != P::Bool { return err("E-TYPE", pos, "`select` needs a bool condition"); }
                 let t = self.f.ty[x as usize];
-                if t.float() { return err("E-TODO", pos, "`select` on floats is not implemented yet; use `if`"); }
                 let v = self.emit(Op::Sel(c, x, y), t); self.itv[v as usize] = hull(self.iv(x), self.iv(y));
                 self.origin.insert(v, format!("the result of `select` at {}:{}", pos.line, pos.col));
                 let cases = [(x, true), (y, false)].map(|(o, truth)| { let is = self.same(&[v], &[o]); self.case(format!("the condition of `select` at {}:{} is {truth}", pos.line, pos.col), is, |cx| cx.assume(&a[0], truth)) });
