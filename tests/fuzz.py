@@ -759,11 +759,11 @@ class Gen:
             x = s.name(); t = ft if fl else r.choice(["i64", "i64", "u64", "i32", "u32", r.choice(arrays)[1]]); o = "+~" if fl else r.choice(["+%", "+%", "+%", "-%", "&", "|", "^", "*%", "max", "max", "min"]); c = r.choice([0.0, 3.0]) if fl else r.choice([0, 1, 3, T[t][0], T[t][1]])
             do = {"+~": O.add, "+%": lambda a, b, t=t: wrap(a + b, t), "-%": lambda a, b, t=t: wrap(a - b, t), "*%": lambda a, b, t=t: wrap(a * b, t), "&": O.and_, "|": O.or_, "^": O.xor, "max": max, "min": min}[o]
             accs.append((x, t, o, do)); first[x] = c; setup += f"{p}    var {x}: {t} = {t}({c});\n"; tail += f"{p}    {show(x, t)} newline();\n"
-        j, k, c = r.randrange(64), r.choice([1, 1, 9, 10]), r.randrange(0, 40); lo = r.choice([0, 0, 1, r.randrange(0, 40)]); jj = r.randrange(64); body, run = tree(r.choice([1, 2, 2]))
+        j, k, c = r.randrange(64), r.choice([1, 1, 9, 10]), r.randrange(0, 40); lo = r.choice([0, 0, 1, r.randrange(0, 40)]); jj = r.randrange(64); C = r.choice(["i64", "i64", "i64", r.choice(["i32", "u32", "i16", "u16", "u64"])]); body, run = tree(r.choice([1, 2, 2]))
         look = lambda n: f"select({n}[z] != {n}[z], 0, bits(f64({n}[z])))" if fl else f"u64%({n}[z])"
         tail += f"{p}    var {h}: u64 = 0;\n{p}    for z in 0..{N} {{ " + " ".join(f"{h} = {h} *% 1000003 +% {look(n)};" for n, *_ in arrays) + f" }}\n{p}    print_u64({h}); newline();\n"
         text = (f"{p}region {{\n{head}{p}    let {limit}: i64{{0..598}} = (knob[{j}] * {k} + {c}) % 598;\n{p}    let {fixed} = knob[{jj}] > 31;\n{setup}"
-                f"{p}    for {v} in {lo}..{limit} {{ {body} }}\n{tail}{p}}}")
+                f"{p}    for {v} in {C}({lo})..{C}({limit}) {{ {body} }}\n{tail}{p}}}")
         start = [list(a[2]) for a in arrays]
         def g(e):
             for (_, _, data), d in zip(arrays, start): data[:] = d

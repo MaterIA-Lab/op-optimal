@@ -1,4 +1,4 @@
-//! out: 2036755312779702970
+//! out: 8819475158671573740
 //! stress: 2
 // Every length from 0 to 75 of a loop with much work behind its `if` (what is left over after the vectors
 // keeps its branches) and of one with little, from every kind of start, with values that outlive the loop.
@@ -21,6 +21,12 @@ fn bottom(lo: i64{0..89}, hi: i64{0..90}, a: &[i32; 100], d: &mut [i32; 100]) ->
     }
     return s +% i;
 }
+// 64 is a multiple of every number of lanes, so nothing is left over.
+fn whole(a: &[u8; 64], b: &[u8; 64], d: &mut [u8; 64], k: u8) -> i64 {
+    var c: i64 = 0;
+    for i in 0..64 { if a[i] < k { let x = b[i]; let y = (x +% 3) ^ 5; let z = (y +% x) ^ 9; let w = (z -% y) ^ 17; d[i] = (w +% z) ^ (y +% 1); c = c +% 1; } }
+    return c;
+}
 fn main() -> i32 effects io, alloc {
     region {
         let a = alloc [u8; 100]; let b = alloc [u8; 100]; let d = alloc [u8; 100]; let e = alloc [i32; 100]; let f = alloc [i32; 100];
@@ -30,6 +36,7 @@ fn main() -> i32 effects io, alloc {
             h = h *% 1000003 +% u64%(heavy(lo, n, &a, &b, &mut d, u8(n))); h = h *% 1000003 +% u64%(bottom(lo, n, &e, &mut f));
             for i in 0..100 { h = (h *% 31 +% u64(d[i])) *% 31 +% u64%(f[i]); d[i] = 0; f[i] = 0; }
         } }
+        h = h *% 31 +% u64%(whole(&a, &b, &mut d, u8(h % 90 + 5))); for i in 0..100 { h = h *% 31 +% u64(d[i]); }
         print_u64(h); newline();
     }
     return 0;

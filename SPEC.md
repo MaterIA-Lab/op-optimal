@@ -51,6 +51,8 @@ Comparisons do not chain.
 
 `x +~ y +~ z` adds its operands in any order and grouping, and so does a loop that repeats `s = s +~ x`. Each operand is computed as written and used exactly once. A program gives the same result every time it runs, but another version of the compiler may choose another order, which can change the last digits, and can change whether a partial result overflows. If every partial result is exact, for example with whole numbers below 2^24 (`f32`) or 2^53 (`f64`), all orders agree. `*~` is the same for products. On integers they are an error (`E-TYPE`): `+` and `+%` never depend on the order.
 
+`select(c, a, b)` computes both `a` and `b` and gives one of them, on integers, floats and `bool`. An `if` computes only the side it takes, as far as a program can tell (see "Compiler").
+
 On floats `min(a, b)` and `max(a, b)` give `b` if either is a NaN or both are zeros; otherwise the smaller or the larger. They are therefore not commutative.
 
 Built in: `sqrt`, `min`, `max`, `select(c, a, b)`, `bits`, `from_bits`, `clock_ns`, `sys_read(fd, &mut buf, from, count)`, `sys_write(fd, &buf, from, count)`.
@@ -101,13 +103,13 @@ Running out of arena memory also stops the program with a trap, with or without 
 
 ## Errors
 
-`E-LEX E-PARSE E-NAME E-TYPE E-PROOF E-EFFECT E-MUT E-ALIAS E-REGION E-RANGE E-CONST E-DEAD E-INFER E-MAIN E-TODO`, and `E-INTERNAL` when the compiler rejects its own output (a compiler bug; no program is written). With `--json`, errors and proof reports are machine-readable.
+`E-LEX E-PARSE E-NAME E-TYPE E-PROOF E-EFFECT E-MUT E-ALIAS E-REGION E-RANGE E-CONST E-DEAD E-INFER E-MAIN`, and `E-INTERNAL` when the compiler rejects its own output (a compiler bug; no program is written). With `--json`, errors and proof reports are machine-readable.
 
 The notes of `E-PROOF` give the inequality needed, the case in which it fails (for example "the `if` at 5:9 is taken"), what it becomes in that case, and the facts known there. A plain name is the value at the point of the error. `count@1` is an earlier value of `count`, and a note says which.
 
 ## Compiler
 
-`parse → sema (types, obligations, SSA) → opt (inline, value numbering, loop-invariant motion, vectorise, keep carried values, reorder chains) → x64 (registers, check of the registers, encoding) → elf`. It writes machine code and the ELF file itself: no LLVM, C compiler, assembler, linker or libc. Stage 0 is written in Rust with no dependencies.
+`parse → sema (types, obligations, SSA) → opt (inline, value numbering, loop-invariant motion, flatten branches, vectorise, keep carried values, reorder chains) → x64 (registers, check of the registers, encoding) → elf`. It writes machine code and the ELF file itself: no LLVM, C compiler, assembler, linker or libc. Stage 0 is written in Rust with no dependencies.
 
 The target is Linux on x86-64-v3 (AVX2, BMI2).
 
@@ -117,6 +119,8 @@ A value that one turn of a loop loads or stores, and one of the next four turns 
 
 An innermost loop may also carry reductions: variables that every turn combines with new values by `+`, `+%`, `-`, `-%`, `*`, `*%`, `&`, `|`, `^`, `min` or `max` on integers, or `+~` or `*~` on floats, and that nothing else in the loop reads. Each vector keeps a partial result, and they are joined after the loop ([how](notes/design/reductions.md)). For integers the result is identical.
 
+The body of an innermost loop may contain `if`, `else`, `&&`, `||` and `continue`. If computing both sides and choosing between the results makes the loop a vector loop that is estimated to be no slower than its shortest path, the compiler does that ([how and when](notes/design/if-conversion.md)). A side moves in front of its condition only if it cannot be noticed: arithmetic that cannot trap, and loads and stores whose index is proved without using the condition. Such a store writes back the old element where the condition is false. Checks, divisions by a variable and calls never move. A variable that a side adds to, multiplies, or compares for the largest or smallest value is a reduction as above.
+
 Chains of `+%`, `&`, `|` or `^` may be computed in another order, because the result is the same in every order. Floating-point operations other than `+~` and `*~` are never reordered ([how](notes/design/scalar-selection.md)).
 
 ## Trust
@@ -125,5 +129,5 @@ What "proved" rests on today, stated plainly:
 
 - The **prover is not trusted**. It searches for a certificate, and `compiler/src/kernel.rs` (82 lines, independent arithmetic) re-checks every one.
 - The **register allocator is not trusted**. `compiler/src/regcheck.rs` (110 lines, no shared logic) follows what every register and stack slot holds on every path, and nothing is written unless each read finds its value. It also checks that no write or call comes between a load and the instruction it was moved into.
-- **Still trusted, not verified:** the translation from source to obligations and facts (`sema.rs`), the division of a proof into cases (`cases.rs`, which visits every case; the kernel re-checks each), every optimisation, instruction encoding, the register checker itself, and the Rust compiler that builds stage 0. A bug there can break safety. Tests, a differential fuzzer and a fuzzer that asks for proofs of false statements look for such bugs; they do not prove their absence.
+- **Still trusted, not verified:** the translation from source to obligations and facts (`sema.rs`), including the note that an index needs no condition (its proof is checked by the kernel, its use is not), the division of a proof into cases (`cases.rs`, which visits every case; the kernel re-checks each), every optimisation, instruction encoding, the register checker itself, and the Rust compiler that builds stage 0. A bug there can break safety. Tests, a differential fuzzer and a fuzzer that asks for proofs of false statements look for such bugs; they do not prove their absence.
 - Running out of stack is not checked.

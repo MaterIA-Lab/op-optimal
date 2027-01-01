@@ -188,8 +188,9 @@ Two habits help:
 
 - Prefer facts to checks: `optimal check` should report nothing "checked at run time" in hot functions.
 - Give elements a range when they are indices. `&[i32{0..n}; n]` lets you write `a[a[i]]` with no check.
-- Innermost loops of the form `for i in lo..hi` that read and write `a[i]`, `a[i + 1]` and similar are vectorised. A body with `if` or a call is not, today; use `select`, `min` and `max` instead of `if`.
-- A loop that adds up, counts, or finds the largest or smallest element is vectorised too: `s = s +% i64(a[i])`, `n = n +% select(a[i] > k, 1, 0)`, `m = max(m, a[i])`, also `-%`, `*%`, `&`, `|`, `^`, and several in one loop. Nothing else in the loop may read the variable. Choose its type for the result you need: adding bytes into an `i64` costs no more than into an `i32`.
+- Innermost loops of the form `for i in lo..hi` that read and write `a[i]`, `a[i + 1]` and similar are vectorised. A body with a call that is not inlined, a check, an inner loop or a `break` is not.
+- Write the `if` you would write anyway: `if a[i] > k { count = count +% 1; }` costs the same as with `select`. Both sides are computed for many elements at once when that pays, also with `else`, `&&`, `||`, nested `if`s and `continue`. Three things prevent it: a side that divides by a variable or has a check; an index that is only inside the array because of the condition; and much work behind a condition (about ten operations on `i32`, more on `u8`, one division of floats), because skipping it may be faster. If you know that the condition is usually true, compute the work outside the `if`.
+- A loop that adds up, counts, or finds the largest or smallest element is vectorised too: `s = s +% i64(a[i])`, `if a[i] > k { n = n +% 1; }`, `m = max(m, a[i])`, also `-%`, `*%`, `&`, `|`, `^`, and several in one loop. Nothing else in the loop may read the variable. Choose its type for the result you need: adding bytes into an `i64` costs no more than into an `i32`.
 - For floats, `+` keeps the written order, so a sum runs one element at a time. `s = s +~ x` lets the compiler choose the order, which is 5 to 20 times as fast from 100 elements on, while the data fits in the caches. The last digits may differ from those of `+`, and may change with the compiler. Use it when that is acceptable. `*~` is the same for products.
 - Arrays passed as `&mut` never overlap another argument, so there is nothing to annotate.
 - Keep arrays in the smallest element type that fits. A vector instruction handles 32 bytes, so the compiler computes in 8 or 16 bits when the results are sure to be identical, and you write the arithmetic in `i32` or `u32` as usual. It works out each size from the element types, the constants and the operations; `requires`, range types and conditions do not help here yet.
@@ -235,6 +236,36 @@ fn main() -> i32 effects io, alloc {
         for i in 0..100 { total = total +~ x[i]; }
         print_i64(sum); print(_, " "); print_u64(u64(most)); print(_, " "); print_i64(over); print(_, " ");
         if total == 5050.0 { print_i64(5050); } newline();
+    }
+    return 0;
+}
+```
+
+```opt
+//! out: 3 127 1 0 100 -4
+// An `if` in each loop, and all four are computed many elements at a time.
+fn main() -> i32 effects io, alloc {
+    region {
+        let n: i64 = 1000;
+        let a = alloc [i32; n]; let price = alloc [f64; n]; let text = alloc [u8; n]; let d = alloc [i32; n];
+        for i in 0..n { a[i] = i32(i % 200) - 100; price[i] = f64(i % 4) * 0.5; text[i] = u8(i % 128); }
+        // Count bytes: spaces, and the largest that is not a letter of the alphabet in lower case.
+        var spaces: i64 = 0; var top: u8 = 0;
+        for i in 0..100 {
+            if text[i] == 32 || text[i] == 9 || text[i] == 10 { spaces = spaces +% 1; }
+            if !(text[i] >= 97 && text[i] <= 122) { top = max(top, text[i]); }
+        }
+        for i in 100..n { if text[i] > top { top = text[i]; } }
+        // Add only some elements; the order of a float sum must be free, hence `+~`.
+        var total: f64 = 0.0;
+        for i in 0..n { if price[i] > 0.75 { total = total +~ price[i]; } }
+        // Store only some: the other elements of `d` keep what they had.
+        for i in 0..n { if a[i] < 0 { continue; } d[i] = a[i]; }
+        // `continue` and two variables.
+        var low: i32 = 0; var below: i64 = 0;
+        for i in 0..n { let x = a[i]; if x >= -96 { continue; } below = below +% 1; low = min(low, x + 96); }
+        print_i64(spaces); print(_, " "); print_u64(u64(top)); print(_, " ");
+        if total == 625.0 { print_i64(1); } print(_, " "); print_i64(i64(d[5])); print(_, " "); print_i64(i64(d[200]) + 100); print(_, " "); print_i64(i64(low)); newline();
     }
     return 0;
 }

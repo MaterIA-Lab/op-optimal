@@ -352,6 +352,14 @@ fn absorb(f: &mut Func, a: B, s: B, args: Vec<V>, c: V, when: bool) -> Vec<V> {
     args.into_iter().map(|v| { let mut v = v; while let Some(&n) = sub.get(&v) { v = n; } v }).collect()
 }
 
+/// Conditions that one choice may be split into. Variables that are used twice could double it each time.
+const PARTS: usize = 32;
+/// What is left of `left` after counting the conditions that `c` is made of; None if there are more.
+fn parts(f: &Func, c: V, left: usize) -> Option<usize> {
+    let left = left.checked_sub(1)?;
+    match f.ops[c as usize] { Op::Sel(a, p, q) => parts(f, q, parts(f, p, parts(f, a, left)?)?), Op::Bin(BO::Xor, a, _) | Op::Cmp(_, a, _) if f.ty[a as usize] == P::Bool => parts(f, a, left), _ => Some(left) }
+}
+
 /// `c ? x : y` of type `t`. A condition made of others becomes one choice for each.
 fn choose(f: &mut Func, out: &mut Vec<V>, c: V, x: V, y: V, t: P) -> V {
     if x == y { return x; }
@@ -364,7 +372,7 @@ fn choose(f: &mut Func, out: &mut Vec<V>, c: V, x: V, y: V, t: P) -> V {
         Op::Cmp(CC::Eq, a, k) if truth(a) && bit(k) == Some(false) => return choose(f, out, a, y, x, t),
         Op::Cmp(CC::Ne, a, k) if truth(a) && bit(k) == Some(false) => return choose(f, out, a, x, y, t),
         // `a && b` and `a || b` kept in a variable.
-        Op::Sel(a, p, q) if bit(p).is_some() || bit(q).is_some() => { let (p, q) = (choose(f, out, p, x, y, t), choose(f, out, q, x, y, t)); return choose(f, out, a, p, q, t); }
+        Op::Sel(a, p, q) if (bit(p).is_some() || bit(q).is_some()) && parts(f, c, PARTS).is_some() => { let (p, q) = (choose(f, out, p, x, y, t), choose(f, out, q, x, y, t)); return choose(f, out, a, p, q, t); }
         _ => {}
     }
     // The same choice made before.
@@ -400,7 +408,7 @@ fn choose_terms(f: &mut Func, h: B) -> bool {
         if next == p || changed.contains_key(&next) || !(t.int() || t.float()) { continue; }
         let mut from: HashSet<V> = HashSet::from([p]);
         for &v in &bl.ins { if f.ops[v as usize].uses().iter().any(|u| from.contains(u)) { from.insert(v); } }
-        let mut r = Terms { f, p, t, from, op: None, chosen: false, out: vec![], left: PIECES };
+        let mut r = Terms { f, p, t, from, op: None, chosen: false, out: vec![], lines: HashMap::new(), left: PIECES };
         let Some(new) = r.rebuild(next) else { continue };
         if !r.chosen { continue; }
         let out = r.out;
@@ -418,7 +426,7 @@ fn choose_terms(f: &mut Func, h: B) -> bool {
 
 /// Something to combine into a carried value: for sums, whether it is subtracted.
 type Term1 = (bool, V);
-struct Terms<'a> { f: &'a mut Func, p: V, t: P, from: HashSet<V>, op: Option<Join>, chosen: bool, out: Vec<V>, left: usize }
+struct Terms<'a> { f: &'a mut Func, p: V, t: P, from: HashSet<V>, op: Option<Join>, chosen: bool, out: Vec<V>, lines: HashMap<V, Vec<V>>, left: usize }
 impl Terms<'_> {
     fn put(&mut self, o: Op, t: P) -> V { let v = self.f.val(o, t); self.out.push(v); v }
     /// How `v` follows from an earlier value that comes from the parameter: that value and the term.
@@ -439,12 +447,11 @@ impl Terms<'_> {
         (vec::link(self.f, v, self.t).is_none() && !self.from.contains(&c) && self.from.contains(&a) && self.from.contains(&b)).then_some((c, a, b))
     }
     /// The values from `v` back to the parameter that every choice on the way goes through.
-    fn line(&mut self, mut v: V) -> Option<Vec<V>> {
+    fn line(&mut self, v: V) -> Option<Vec<V>> {
+        if let Some(l) = self.lines.get(&v) { return Some(l.clone()); }
         let mut l = vec![v];
-        while v != self.p {
-            v = if let Some((_, a, b)) = self.choice(v) { self.meet(a, b)? } else { self.link(v)?.0 };
-            l.push(v);
-        }
+        if v != self.p { let q = if let Some((_, a, b)) = self.choice(v) { self.meet(a, b)? } else { self.link(v)?.0 }; l.extend(self.line(q)?); }
+        self.lines.insert(v, l.clone());
         Some(l)
     }
     fn meet(&mut self, a: V, b: V) -> Option<V> { let (x, y) = (self.line(a)?, self.line(b)?); x.into_iter().find(|v| y.contains(v)) }
