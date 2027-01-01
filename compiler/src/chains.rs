@@ -20,7 +20,7 @@ fn latency(o: &Op) -> u32 {
         Op::Bin(BO::Mul | BO::Mul32 | BO::MulHU, ..) => 3,
         Op::Bin(BO::DivS | BO::DivU | BO::RemS | BO::RemU, ..) => 15,
         Op::Bin(BO::FDiv, ..) | Op::Un(UO::Sqrt, _) => 14,
-        Op::Bin(BO::FAdd | BO::FSub | BO::FMul | BO::FMin | BO::FMax, ..) | Op::Un(UO::IToF | UO::UToF | UO::FToI | UO::FToF, _) => 4,
+        Op::Bin(BO::FAdd | BO::FSub | BO::FMul | BO::FMin | BO::FMax | BO::FAddR | BO::FMulR, ..) | Op::Un(UO::IToF | UO::UToF | UO::FToI | UO::FToF, _) => 4,
         Op::Call(..) | Op::Rt(..) => 50,
         _ => 1,
     }
