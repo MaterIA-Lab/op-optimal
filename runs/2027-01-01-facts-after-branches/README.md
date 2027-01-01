@@ -2,6 +2,7 @@
 title: Remembering what is true after an if
 date: 2027-01-01 08:54
 verdict: promising
+milestone: 0
 summary: The compiler forgot what it knew when the two paths of an if met again, so it rejected correct programs. Of 24 common programs written by an AI that had only read our guide, 11 correct ones failed for this reason; now all 11 are accepted and print the right result. None of 554,626 false statements was accepted. Speed of the generated programs does not change.
 model: claude-opus-5-6 (configured id; the serving model may differ)
 agent: claude
@@ -15,6 +16,7 @@ how: To accept a program without safety checks, the compiler must prove facts su
 compared_with: The same compiler before the change, on 24 first drafts written by an AI that had read only the documentation and could not compile, and on 12 more written to exercise the change. Three designs were compared, a cheap summary of both paths, a full look at each path, and both together.
 faster_where: This is about which programs are accepted, not about speed; the six speed tests produce exactly the same program as before. The summary alone fixes 8 of the 11 programs, and looking at each path fixes all 11 but gives up with 8 or more ifs in a row. Together they fix all 11 and handle 24 in a row in about 0.03 seconds. Checking a program takes 7% longer on average. The worst case we built, 64 ifs in a row with nothing provable, takes 3.6 seconds instead of 0.04. Three of the 24 drafts still fail because of a missing declaration, which is a mistake in the program.
 title_es: Recordar lo que es cierto después de un if
+result_es: 11 de 11 programas correctos que antes se rechazaban ahora se aceptan.
 how_es: Para aceptar un programa sin comprobaciones de seguridad, el compilador debe demostrar cosas como "este contador nunca pasa del final de la lista". Cuando un if cambiaba el contador solo en uno de los caminos, olvidaba todo lo que sabía de él. Ahora recuerda los dos caminos, demuestra el hecho en cada uno por separado y un pequeño programa independiente vuelve a comprobar cada demostración. Los mensajes de error dicen ahora en qué camino falla.
 compared_with_es: El mismo compilador antes del cambio, con 24 primeros borradores escritos por una IA que solo había leído la documentación y no podía compilar, y con 12 más escritos para ejercitar el cambio. Se compararon tres diseños, un resumen barato de los dos caminos, una revisión completa de cada camino, y los dos juntos.
 faster_where_es: Aquí importa qué programas se aceptan, no la velocidad; las seis pruebas de velocidad producen exactamente el mismo programa que antes. El resumen solo arregla 8 de los 11 programas, y mirar cada camino arregla los 11 pero se rinde con 8 o más if seguidos. Juntos arreglan los 11 y resuelven 24 seguidos en unos 0,03 segundos. Revisar un programa tarda un 7 % más de media. El peor caso que construimos, 64 if seguidos sin nada que se pueda demostrar, tarda 3,6 segundos en vez de 0,04. Tres de los 24 borradores siguen fallando porque les falta una declaración, que es un error del programa.

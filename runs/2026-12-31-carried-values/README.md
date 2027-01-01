@@ -2,6 +2,7 @@
 title: Do not read again what the last turn already had
 date: 2026-12-31 22:42
 verdict: promising
+milestone: 1
 summary: The compiler now keeps a value that one turn of a loop reads or writes if a later turn needs it again. The sparse product runs 1.08 times and SHA-256 1.05 times as fast, and the average over six tests is 1.065× the fastest of gcc, clang and Rust. For the first time no test is under the 0.90× floor of the goal, but on one shared machine only.
 model: claude-opus-5-6 (configured id; the serving model may differ)
 agent: claude
@@ -16,6 +17,7 @@ how: In a table of rows, the end of one row is the start of the next. Our progra
 compared_with: The compiler before this change, and the same algorithms in C (gcc and clang) and safe Rust, fully optimised for the same processor, all in the same measurement with the code at four places in memory. Also 35 small loops that are not in the benchmark, only against the compiler before.
 faster_where: On one shared 2-core machine. Against the best of C and Rust: image blur 1.29×, matrix product 1.20×, SHA-256 1.04×, pointer chasing 1.00×, sparse product 0.96× and prime sieve 0.95×. Loops that use what they have just written run 1.5 to 4.2 times as fast as before from 16 steps on. One loop of three steps got 10% slower.
 title_es: No volver a leer lo que la vuelta anterior ya tenía
+result_es: 1,065× de media. Por primera vez ninguna prueba baja de 0,90×, en una máquina.
 how_es: En una tabla de filas, el final de una fila es el principio de la siguiente. Nuestro programa leía ese número de la memoria dos veces, una como final y otra como principio. Ahora lo guarda en el procesador. La misma regla ayuda cuando cada paso necesita el resultado de los anteriores, como en sumas acumuladas, filtros y una parte de SHA-256.
 compared_with_es: El compilador anterior a este cambio, y los mismos algoritmos en C (gcc y clang) y Rust seguro, con optimización completa para el mismo procesador, todo en la misma medición y con el código en cuatro lugares de la memoria. También 35 bucles pequeños que no están en las pruebas, solo frente al compilador anterior.
 faster_where_es: En una sola máquina compartida de 2 núcleos. Frente al mejor de C y Rust: desenfoque de imagen 1,29×, producto de matrices 1,20×, SHA-256 1,04×, seguir punteros 1,00×, producto disperso 0,96× y criba de primos 0,95×. Los bucles que usan lo que acaban de escribir van de 1,5 a 4,2 veces más rápido que antes a partir de 16 pasos. Un bucle de tres pasos se volvió un 10 % más lento.

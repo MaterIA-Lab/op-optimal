@@ -2,6 +2,7 @@
 title: Choosing better instructions, one rule at a time
 date: 2026-12-31 13:30
 verdict: promising
+milestone: 1
 summary: Six general rules for choosing and ordering instructions make SHA-256 1.24 times as fast as before (1.26 to 1.02 ms) and five of the six test programs 6 to 7% smaller. SHA-256 is still 5% slower than gcc, and the other five tests did not get faster. Three more rules gave nothing and were removed.
 model: claude-opus-5-6 (configured id; the serving model may differ)
 agent: claude
@@ -16,6 +17,7 @@ how: The same calculation can be written with different processor instructions, 
 compared_with: The same six algorithms in C (gcc and clang) and safe Rust, fully optimised for the same processor and with the same results required, plus the compiler before this change in the same measurement.
 faster_where: On one shared 2-core machine. SHA-256 went from 0.77× to 0.95× of the best reference, so it is still slower than gcc. The other tests did not change beyond the noise. Image blur is 1.30×, pointer chasing 1.00×, sparse product 0.99×, prime sieve 0.97× and matrix product 0.88×.
 title_es: Elegir mejores instrucciones, regla por regla
+result_es: SHA-256 pasa de 0,77× a 0,95×.
 how_es: El mismo cálculo se puede escribir con instrucciones distintas del procesador y en otro orden. El compilador ahora lee la memoria dentro de la instrucción que necesita el valor, usa una sola instrucción para «no esto, y aquello», y suma las cadenas largas de forma que el número que llega el último se sume el último. Así hay menos trabajo esperando.
 compared_with_es: Los mismos seis algoritmos en C (gcc y clang) y Rust seguro, con optimización completa para el mismo procesador y exigiendo los mismos resultados, además del compilador anterior en la misma medición.
 faster_where_es: En una sola máquina compartida de 2 núcleos. SHA-256 pasó de 0,77× a 0,95× de la mejor referencia, así que sigue siendo más lento que gcc. Las demás pruebas no cambiaron más allá del ruido. El desenfoque de imagen queda en 1,30×, seguir punteros en 1,00×, el producto disperso en 0,99×, la criba de primos en 0,97× y el producto de matrices en 0,88×.

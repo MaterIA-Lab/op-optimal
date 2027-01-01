@@ -2,6 +2,7 @@
 title: First working compiler, before vectorisation
 date: 2026-12-30 21:45
 verdict: diagnostic
+milestone: 0
 summary: The first Optimal compiler builds six kernels with no run-time checks, but its code runs at 0.51× the speed of the fastest C or Rust, because it uses no SIMD and no rotate instruction.
 model: not captured
 agent: claude
@@ -15,6 +16,7 @@ how: Optimal asks the program to state value ranges and array sizes, proves that
 compared_with: The same six algorithms in C (gcc and clang) and safe Rust, fully optimised for the same processor and with the same results required.
 faster_where: Slower than the fastest reference in all six. Close on pointer chasing, the prime sieve and the sparse matrix product (0.90× to 0.93×); far behind on SHA-256 (0.50×), matrix product (0.30×) and image blur (0.16×).
 title_es: Primer compilador funcional, sin vectorización
+result_es: Primer compilador: va a 0,51× de la mejor referencia.
 how_es: Optimal pide al programa que declare rangos de valores y tamaños de arrays, demuestra que cada acceso es válido y por eso no genera comprobaciones de seguridad. Esta prueba mide la calidad del resto del código antes de usar instrucciones vectoriales, que procesan varios valores a la vez.
 compared_with_es: Los mismos seis algoritmos en C (gcc y clang) y Rust seguro, con optimización completa para el mismo procesador y exigiendo los mismos resultados.
 faster_where_es: Más lento que la mejor referencia en los seis. Cerca al seguir punteros, en la criba de primos y en el producto de matriz dispersa (de 0,90× a 0,93×); muy lejos en SHA-256 (0,50×), producto de matrices (0,30×) y desenfoque de imagen (0,16×).

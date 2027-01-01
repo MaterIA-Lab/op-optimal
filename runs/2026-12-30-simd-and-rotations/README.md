@@ -2,6 +2,7 @@
 title: AVX2 loops and rotations
 date: 2026-12-30 21:48
 verdict: promising
+milestone: 1
 summary: A small vectoriser and rotate recognition raise Optimal from 0.51× to 0.88× the speed of the fastest C or Rust on six kernels. It is level with safe Rust overall and still behind gcc.
 model: not captured
 agent: claude
@@ -16,6 +17,7 @@ how: Modern processors can apply one instruction to several values at once. Othe
 compared_with: The same six algorithms in C (gcc and clang) and safe Rust, fully optimised for the same processor and with the same results required.
 faster_where: Level with the fastest on matrix product (1.02×) and pointer chasing (0.99×), within the measurement noise. Slightly slower on the prime sieve (0.95×), sparse product (0.91×) and SHA-256 (0.88×). Clearly slower on image blur (0.60×), where gcc fits twice as many pixels in each instruction.
 title_es: Bucles AVX2 y rotaciones
+result_es: De 0,51× a 0,88× de media.
 how_es: Los procesadores modernos pueden aplicar una instrucción a varios valores a la vez. Otros compiladores a menudo deben comprobar antes que dos arrays no se solapan. Las reglas de Optimal ya lo garantizan, así que sus bucles se vectorizan sin esas comprobaciones. El compilador también aprendió a reconocer rotaciones de bits, que SHA-256 usa constantemente.
 compared_with_es: Los mismos seis algoritmos en C (gcc y clang) y Rust seguro, con optimización completa para el mismo procesador y exigiendo los mismos resultados.
 faster_where_es: Igualado con el más rápido en producto de matrices (1,02×) y al seguir punteros (0,99×), dentro del ruido de medida. Algo más lento en la criba de primos (0,95×), el producto disperso (0,91×) y SHA-256 (0,88×). Claramente más lento en el desenfoque de imagen (0,60×), donde gcc mete el doble de píxeles en cada instrucción.

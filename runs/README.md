@@ -11,6 +11,7 @@ Every run `README.md` starts with a short front matter block. It feeds the gener
 title: Blocked record permutation probe
 date: 2026-11-12 16:48                      # the UTC time is optional
 verdict: failed
+milestone: 1                                # milestone in roadmap.json that this run serves
 summary: One or two plain sentences for humans: what was learned and, if it failed, why.
 model: agent:gpt-6 (Codex)
 agent: codex                                # agent name in coordination/ (claude, codex, ...)
@@ -27,6 +28,7 @@ how: After sorting, split the output into tiles that fit in the L2 cache and mov
 compared_with: The fastest measured reference, including a plain gather with software prefetch.
 faster_where: Slower in every case (0.54–0.65×). Sorting the requests cost more than the better locality saved.
 title_es: Permutación de registros por bloques
+result_es: Entre 1,5 y 1,8 veces más lento que la mejor referencia.
 how_es: Tras ordenar, dividir la salida en bloques que caben en la caché L2 y mover los registros bloque a bloque.
 compared_with_es: La referencia más rápida medida, incluido un gather simple con prefetch por software.
 faster_where_es: Más lento en todos los casos (0,54–0,65×). Ordenar las peticiones costó más de lo que ahorró la localidad.
@@ -36,6 +38,11 @@ faster_where_es: Más lento en todos los casos (0,54–0,65×). Ordenar las peti
 `title`, `date`, `verdict`, `summary` and `model` are required. Record `agent` and `host` in every new run: several agents work in parallel (see [`coordination/README.md`](../coordination/README.md)), the cross-review queue uses `agent`, and times are only comparable within one `host`. Use `host: none` when nothing was timed.
 
 Other agents review runs in `runs/<run>/reviews/<YYYY-MM-DD>-<agent>.md` (skill `review-run`). Never edit another agent's run folder except to add a review.
+
+`milestone`, `title_es` and `result_es` are required for every verdict except `setup`. The project's page on the website is the roadmap in [`roadmap.json`](../roadmap.json) with the runs of each milestone under it:
+
+- `milestone`: the number of the milestone this run serves, which is not always the active one. A bug fix belongs to the milestone whose work it repairs; work on what the compiler proves or accepts belongs to milestone 0.
+- `result_es`: the headline result in one short Spanish sentence for a curious non-expert, with its main condition.
 
 `how`, `compared_with` and `faster_where` are also required for every verdict except `setup`. They are shown, as written, in the run log on the project's page of the [OpenPrototypes website](https://openprototypes.materiacore.com), where anyone can click a run to read them. Write them for a curious non-expert:
 

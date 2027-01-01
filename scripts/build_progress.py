@@ -7,6 +7,7 @@ Every run README starts with a front matter block between two `---` lines:
     title: Blocked record permutation probe
     date: 2026-11-12 16:48              # UTC time is optional; it orders runs of the same day
     verdict: failed
+    milestone: 1                        # the milestone in roadmap.json that this run serves
     summary: One sentence for humans on what was learned, including why it failed.
     model: agent:gpt-6 (Codex)
     agent: codex                        # optional, the agent name used in coordination/ (claude, codex, ...)
@@ -27,8 +28,13 @@ Every run README starts with a front matter block between two `---` lines:
 `how`, `compared_with` and `faster_where` are required for every verdict except `setup`.
 They feed the project page on the OpenPrototypes website. Spanish versions go in the same
 keys with an `_es` suffix (`title_es`, `how_es`, `compared_with_es`, `faster_where_es`).
+`result_es` is one short sentence in Spanish with the headline result.
 
-The script writes `runs/index.json` (machine-readable, read by the OpenPrototypes index)
+`roadmap.json` holds the milestones, their state and the conditions of each exit test. The
+website shows them with the runs of each milestone under it, so every run except `setup`
+names its `milestone`, and every condition that is met names the runs that show it.
+
+The script writes `runs/index.json` (roadmap and runs, read by the OpenPrototypes index and website)
 and refreshes the generated blocks between `<!-- RUNS:START -->` and `<!-- RUNS:END -->`
 in PROGRESS.md (for humans) and notes/agent-brief.md (for agents).
 
@@ -52,6 +58,8 @@ RUNS = ROOT / "runs"
 INDEX = RUNS / "index.json"
 PROGRESS = ROOT / "PROGRESS.md"
 BRIEF = ROOT / "notes" / "agent-brief.md"
+ROADMAP = ROOT / "roadmap.json"
+ROADMAP_TEXT = ROOT / "ROADMAP.md"
 
 VERDICTS = {
     "works": "✅ works",
@@ -64,8 +72,11 @@ VERDICTS = {
 REQUIRED = ("title", "date", "verdict", "summary", "model")
 # Plain-language explanation shown on the OpenPrototypes website (required unless verdict is setup).
 EXPLAIN = ("how", "compared_with", "faster_where")
+# Also required unless verdict is setup: the website groups the runs by milestone.
+PLACE = ("milestone", "title_es", "result_es")
+STATES = ("reached", "active", "planned")
 OPTIONAL = ("agent", "host", "idea", "result", "baseline", "closes", "opens", "cost", "speedup", "estimate",
-            *EXPLAIN, "title_es", *(f"{k}_es" for k in EXPLAIN))
+            *EXPLAIN, *PLACE, *(f"{k}_es" for k in EXPLAIN))
 LISTS = ("closes", "opens")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$")
 SPEEDUP_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*(?:[–-]\s*(\d+(?:\.\d+)?))?\s*×?$")
@@ -154,6 +165,15 @@ def load_runs() -> tuple[list[dict], list[str]]:
                     if not data.get(key):
                         errs.append(f"runs/{rid}/README.md: missing '{key}' "
                                     "(plain-language explanation for the website, see runs/README.md)")
+                for key in PLACE:
+                    if not data.get(key):
+                        errs.append(f"runs/{rid}/README.md: missing '{key}' "
+                                    "(the website's roadmap needs it, see runs/README.md)")
+            if data.get("milestone"):
+                if str(data["milestone"]).isdecimal():
+                    data["milestone"] = int(data["milestone"])
+                else:
+                    errs.append(f"runs/{rid}/README.md: milestone must be the id of a milestone in roadmap.json")
             if "speedup" in data and not isinstance(data["speedup"], list):
                 m = SPEEDUP_RE.match(str(data["speedup"]))
                 if not m:
@@ -174,6 +194,53 @@ def load_runs() -> tuple[list[dict], list[str]]:
         errors.extend(errs)
     runs.sort(key=lambda r: (str(r["date"]), r["id"]))
     return runs, errors
+
+
+def load_roadmap(runs: list[dict]) -> tuple[list[dict], list[str]]:
+    """Read roadmap.json and check it against the runs and the table in ROADMAP.md."""
+    try:
+        milestones = json.loads(ROADMAP.read_text(encoding="utf-8"))["milestones"]
+        ids = [m["id"] for m in milestones]
+    except (OSError, ValueError, KeyError, TypeError) as err:
+        return [], [f"roadmap.json: cannot be read ({type(err).__name__}: {err})"]
+    errors = []
+    known = {r["id"] for r in runs}
+    table = dict(re.findall(r"^\| (\d+) \|.*\|([^|]*)\|\s*$", ROADMAP_TEXT.read_text(encoding="utf-8"), re.M))
+    if ids != list(range(len(ids))):
+        errors.append("roadmap.json: milestone ids must be 0, 1, 2... in order")
+    if [int(n) for n in table] != ids:
+        errors.append("roadmap.json: its milestones must be those of the table in ROADMAP.md")
+    for m in milestones:
+        where = f"roadmap.json: milestone {m['id']}"
+        unknown = set(m) - {"id", "title", "title_es", "state", "reached", "conditions"}
+        if unknown:
+            errors.append(f"{where}: unknown keys {sorted(unknown)}")
+        for key in ("title", "title_es", "conditions"):
+            if not m.get(key):
+                errors.append(f"{where}: missing '{key}'")
+        if m.get("state") not in STATES:
+            errors.append(f"{where}: state must be one of {', '.join(STATES)}")
+        for n, c in enumerate(m.get("conditions") or [], start=1):
+            if not c.get("text") or not c.get("text_es") or not isinstance(c.get("met"), bool):
+                errors.append(f"{where}, condition {n}: needs 'text', 'text_es' and 'met' (true or false)")
+            if c.get("met") and not c.get("runs"):
+                errors.append(f"{where}, condition {n}: is met, so 'runs' must name the runs that show it")
+            for rid in c.get("runs") or []:
+                if rid not in known:
+                    errors.append(f"{where}, condition {n}: there is no run '{rid}'")
+        done = m.get("state") == "reached"
+        if done and not all(c.get("met") for c in m.get("conditions") or []):
+            errors.append(f"{where}: is reached, but a condition is not met")
+        if done != bool(DATE_RE.match(str(m.get("reached", "")))):
+            errors.append(f"{where}: 'reached' must be a date when, and only when, the state is reached")
+        if done != table.get(str(m["id"]), "").strip().startswith("reached"):
+            errors.append(f"{where}: ROADMAP.md and roadmap.json disagree on whether it is reached")
+    if sum(m.get("state") == "active" for m in milestones) > 1:
+        errors.append("roadmap.json: only one milestone can be active")
+    for r in runs:
+        if "milestone" in r and r["milestone"] not in ids:
+            errors.append(f"runs/{r['id']}/README.md: milestone {r['milestone']} is not in roadmap.json")
+    return milestones, errors
 
 
 def cell(text) -> str:
@@ -235,9 +302,12 @@ def main() -> None:
     runs, errors = load_runs()
     if errors:
         sys.exit("Invalid run front matter:\n  " + "\n  ".join(errors))
+    milestones, errors = load_roadmap(runs)
+    if errors:
+        sys.exit("Invalid roadmap:\n  " + "\n  ".join(errors))
 
     outputs: dict[Path, str] = {
-        INDEX: json.dumps({"runs": runs}, indent=2, ensure_ascii=False) + "\n",
+        INDEX: json.dumps({"roadmap": milestones, "runs": runs}, indent=2, ensure_ascii=False) + "\n",
     }
     for path, body in ((PROGRESS, human_table(runs)), (BRIEF, agent_table(runs))):
         rendered = render_block(path, body)

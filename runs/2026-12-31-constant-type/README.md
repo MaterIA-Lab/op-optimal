@@ -2,6 +2,7 @@
 title: Wrong 64-bit results after reordering a chain with constants
 date: 2026-12-31 16:20
 verdict: diagnostic
+milestone: 0
 summary: The compiler merged a few hours earlier could lose the upper half of a 64-bit number when a program mixed 32-bit values and constants with "exclusive or". Two of 12,000 random programs showed it. It is fixed, with a test that fails without the fix.
 model: claude-opus-5-6 (configured id; the serving model may differ)
 agent: claude
@@ -13,6 +14,7 @@ how: Two sessions wrote the same optimisation without knowing of each other. Joi
 compared_with: The compiler before the optimisation, the second independent version of it, and a simple interpreter that works out the right answer. All three agreed against the merged compiler.
 faster_where: Nothing was timed. This is a correction of wrong results, not a speed change.
 title_es: Resultados de 64 bits incorrectos al reordenar una cadena con constantes
+result_es: 1 fallo corregido. 12.000 programas aleatorios sin discrepancias después.
 how_es: Dos sesiones escribieron la misma optimización sin saberlo. Al juntar los generadores de programas al azar de ambas y pasarlos por el compilador publicado salieron formas que ninguna había probado, y dos programas imprimieron números incorrectos.
 compared_with_es: El compilador anterior a la optimización, la segunda versión independiente y un intérprete sencillo que calcula la respuesta correcta. Los tres coincidían frente al compilador publicado.
 faster_where_es: No se midió ningún tiempo. Es la corrección de resultados incorrectos, no un cambio de velocidad.

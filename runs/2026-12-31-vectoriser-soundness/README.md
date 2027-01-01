@@ -2,6 +2,7 @@
 title: Three memory-safety bugs in the optimiser, and a fuzzer that can find them
 date: 2026-12-31 00:30
 verdict: diagnostic
+milestone: 0
 summary: The compiler accepted programs that wrote or read outside their arrays, or printed wrong values, because of three optimiser bugs. All are fixed with tests, at no measurable speed cost. The earlier claim that the random-program tests matched was true but those tests could not reach these cases.
 model: claude-sonnet-5-6 (configured id; the serving model may differ)
 agent: claude
@@ -15,6 +16,7 @@ how: The compiler rearranges loops to make them faster. Each rearrangement relie
 compared_with: The same compiler before the fixes, and an independent interpreter of random programs written in Python. Speed was timed against C (gcc and clang) and safe Rust on six kernels.
 faster_where: Nothing got faster or slower. Before and after the fixes Optimal ran at 0.857× the fastest of gcc, clang and Rust (geometric mean, six kernels, 15 rounds, one shared cloud machine).
 title_es: Tres fallos de seguridad de memoria en el optimizador, y un probador que ya los encuentra
+result_es: 3 fallos de seguridad corregidos. 36.000 programas aleatorios sin discrepancias después.
 how_es: El compilador reorganiza los bucles para que vayan más rápido. Cada cambio se apoya en hechos sobre el bucle, como si llega a ejecutarse o si termina alguna vez. Tres de esos hechos se daban por supuestos sin comprobarlos.
 compared_with_es: El mismo compilador antes de los arreglos y un intérprete independiente, escrito en Python, de programas generados al azar. La velocidad se midió frente a C (gcc y clang) y Rust seguro en seis programas pequeños.
 faster_where_es: Nada fue más rápido ni más lento. Antes y después de los arreglos, Optimal rindió 0,857× frente al más rápido de gcc, clang y Rust (media geométrica, seis programas, 15 rondas, una máquina en la nube compartida).

@@ -1,0 +1,186 @@
+{
+  "milestones": [
+    {
+      "id": 0,
+      "title": "Core",
+      "title_es": "Núcleo",
+      "state": "reached",
+      "reached": "2026-12-30",
+      "conditions": [
+        {
+          "text": "Six kernels build with no run-time checks in the kernel",
+          "text_es": "Seis programas de prueba compilan sin comprobaciones durante la ejecución",
+          "met": true,
+          "runs": [
+            "2026-12-30-scalar-baseline"
+          ]
+        },
+        {
+          "text": "The fuzzer finds no mismatch in 5,000 programs",
+          "text_es": "5.000 programas aleatorios sin ninguna discrepancia",
+          "met": true,
+          "runs": [
+            "2026-12-30-scalar-baseline"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "title": "Code quality",
+      "title_es": "Velocidad",
+      "state": "active",
+      "conditions": [
+        {
+          "text": "At least 1.00× the fastest of gcc, clang and Rust on average, on two shared machines",
+          "text_es": "Media de al menos 1,00× frente al más rápido de gcc, clang y Rust, en dos máquinas compartidas",
+          "met": true,
+          "runs": [
+            "2026-12-31-carried-values",
+            "2027-01-01-reductions"
+          ]
+        },
+        {
+          "text": "No kernel under 0.90× on those two machines",
+          "text_es": "Ninguna prueba por debajo de 0,90× en esas dos máquinas",
+          "met": true,
+          "runs": [
+            "2026-12-31-carried-values",
+            "2027-01-01-reductions"
+          ]
+        },
+        {
+          "text": "The same on a dedicated machine",
+          "text_es": "Lo mismo en una máquina dedicada",
+          "met": false
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Image pipeline demo",
+      "title_es": "Demo de imagen",
+      "state": "planned",
+      "conditions": [
+        {
+          "text": "One source, native and browser, identical pixels",
+          "text_es": "Un mismo programa, nativo y en el navegador, con píxeles idénticos",
+          "met": false
+        },
+        {
+          "text": "The compiler fuses stages and reuses buffers by itself, and prints why each step is valid",
+          "text_es": "El compilador une etapas y reutiliza memoria por sí solo, y explica por qué cada paso es válido",
+          "met": false
+        },
+        {
+          "text": "Compared with Halide",
+          "text_es": "Comparado con Halide",
+          "met": false
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Data and concurrency",
+      "title_es": "Datos y concurrencia",
+      "state": "planned",
+      "conditions": [
+        {
+          "text": "Structs, with a layout chosen by the compiler",
+          "text_es": "Estructuras cuya disposición en memoria elige el compilador",
+          "met": false
+        },
+        {
+          "text": "Parallel loops with proved independence",
+          "text_es": "Bucles paralelos con independencia demostrada",
+          "met": false
+        },
+        {
+          "text": "Effects with a memory limit",
+          "text_es": "Efectos con un límite de memoria",
+          "met": false
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "CPU renderer",
+      "title_es": "Renderizador",
+      "state": "planned",
+      "conditions": [
+        {
+          "text": "Same image as a reference renderer",
+          "text_es": "La misma imagen que un renderizador de referencia",
+          "met": false
+        },
+        {
+          "text": "Rays per second measured against Embree",
+          "text_es": "Rayos por segundo medidos frente a Embree",
+          "met": false
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Certified optimiser",
+      "title_es": "Optimizador certificado",
+      "state": "planned",
+      "conditions": [
+        {
+          "text": "Every optimisation emits a certificate or is re-checked by a small validator",
+          "text_es": "Cada optimización deja un certificado o la revisa un pequeño validador",
+          "met": false
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Real programs",
+      "title_es": "Programas reales",
+      "state": "planned",
+      "conditions": [
+        {
+          "text": "Files, network and JSON",
+          "text_es": "Archivos, red y JSON",
+          "met": false
+        },
+        {
+          "text": "An HTTP server measured at a fixed latency",
+          "text_es": "Un servidor HTTP medido con una latencia fija",
+          "met": false
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Reach",
+      "title_es": "Más plataformas",
+      "state": "planned",
+      "conditions": [
+        {
+          "text": "ARM64, Windows and macOS",
+          "text_es": "ARM64, Windows y macOS",
+          "met": false
+        },
+        {
+          "text": "C ABI and a Godot extension",
+          "text_es": "Interfaz con C y extensión para Godot",
+          "met": false
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Self-hosting",
+      "title_es": "Se compila a sí mismo",
+      "state": "planned",
+      "conditions": [
+        {
+          "text": "The compiler, written in Optimal, reproduces itself bit for bit",
+          "text_es": "El compilador, escrito en Optimal, se reproduce bit a bit",
+          "met": false
+        }
+      ]
+    }
+  ]
+}
