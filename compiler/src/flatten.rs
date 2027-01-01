@@ -28,15 +28,146 @@ pub fn run(f: &mut Func, tidy: impl Fn(&mut Func)) {
         if body.len() == 1 || all.iter().any(|(i, _)| *i != h && body.contains(i)) { continue; }
         let stays = |&v: &V| matches!(f.ops[v as usize], Op::Call(..) | Op::Rt(..) | Op::Check(..) | Op::OvBin(..));
         if body.iter().any(|&b| f.blocks[b].ins.iter().any(stays)) { continue; }
+        let flat = |mut g: Func| -> Option<Func> {
+            if !straighten(&mut g, h, body.clone()) { return None; }
+            // The marks of this loop have served. Those of others stay.
+            let ins = std::mem::take(&mut g.blocks[h].ins);
+            g.blocks[h].ins = ins.into_iter().filter(|&v| g.ops[v as usize] != Op::Here).collect();
+            tidy(&mut g);
+            if !matches!(g.blocks[h].term, Term::Br(_, t, ..) if t == h) { return None; }
+            if ended(&mut g, h) { tidy(&mut g); }
+            if choose_terms(&mut g, h) { tidy(&mut g); }
+            overwritten(&mut g, h);
+            Some(g)
+        };
+        let Some(g) = flat(f.clone()) else { continue };
+        let Some((lane, turns)) = vec::fits(&g, h) else { continue };
+        let all: f64 = g.blocks[h].ins.iter().map(|&v| cycles(&g, v, Some(lane))).sum();
+        let least = shortest(f, h, &body);
+        if all * lane as f64 / 32.0 > WORSE * least { continue; }
+        // The turns left over are done one by one. If that would cost much more than the branches did,
+        // they keep the branches.
+        let one: f64 = g.blocks[h].ins.iter().map(|&v| cycles(&g, v, None)).sum();
+        if one <= least + SPARE { *f = g; continue; }
         let mut g = f.clone();
-        if !straighten(&mut g, h, body.clone()) { continue; }
-        unmark(&mut g);
-        tidy(&mut g);
-        if !matches!(g.blocks[h].term, Term::Br(_, t, ..) if t == h) { continue; }
-        if choose_terms(&mut g, h) { tidy(&mut g); }
-        overwritten(&mut g, h);
-        if vec::fits(&g, h) { g.free = f.free.clone(); *f = g; }
+        if !split(&mut g, h, &body, turns) { continue; }
+        if let Some(g) = flat(g) { if vec::fits(&g, h).is_some() { *f = g; } }
     }
+}
+
+/// The condition of the loop is false wherever the loop has ended. Tests behind the loop that compare the
+/// same values have become that condition. Returns whether there were any.
+fn ended(f: &mut Func, h: B) -> bool {
+    let Term::Br(c, ..) = f.blocks[h].term else { return false };
+    let reads = |f: &Func, b: B| b != h && (f.blocks[b].term.uses().contains(&c) || f.blocks[b].ins.iter().any(|&v| f.ops[v as usize].uses().contains(&c)));
+    let outside: Vec<B> = (0..f.blocks.len()).filter(|&b| reads(f, b)).collect();
+    if outside.is_empty() || !f.blocks[h].ins.contains(&c) { return false; }
+    let no = f.val(Op::CI(0), P::Bool);
+    f.blocks[0].ins.insert(0, no);
+    for b in outside {
+        for v in f.blocks[b].ins.clone() { f.ops[v as usize].map(&mut |x| if x == c { no } else { x }); }
+        f.blocks[b].term.map(&mut |x| if x == c { no } else { x });
+    }
+    true
+}
+
+/// How much slower than the shortest way through the branches the vector loop may be, by the estimate
+/// below. That way is the best case for the branches: always taken, and always predicted.
+const WORSE: f64 = 1.1;
+/// Cycles that a turn of the scalar loop may cost more than that.
+const SPARE: f64 = 1.0;
+/// Cycles that an instruction adds to a long loop, by how many of its kind a current x86-64 core starts
+/// per cycle: one scalar, or one vector with lanes of some bytes. Checked against measured break-even
+/// points (notes/design/if-conversion.md).
+fn cycles(f: &Func, v: V, lane: Option<i64>) -> f64 {
+    let double = f.ty[v as usize].size() == 8;
+    let plain = if lane.is_some() { 1.0 / 3.0 } else { 0.25 };
+    match f.ops[v as usize] {
+        Op::CI(_) | Op::CF(_) | Op::Here | Op::Nop => 0.0,
+        Op::Bin(BO::FDiv, ..) => match (lane, double) { (None, _) => 4.0, (_, true) => 8.0, _ => 5.0 },
+        Op::Un(UO::Sqrt, _) => match (lane, double) { (None, true) => 6.0, (None, _) => 3.0, (_, true) => 12.0, _ => 6.0 },
+        Op::Bin(BO::DivS | BO::DivU | BO::RemS | BO::RemU, ..) => 6.0,
+        Op::Bin(BO::Mul | BO::Mul32, ..) if lane.is_some_and(|l| l >= 4) => 1.0,
+        Op::Sel(..) if lane.is_some() => 1.0,
+        // Elements narrower than the lane are widened and packed.
+        Op::Load(..) if lane.is_some_and(|l| f.ty[v as usize].size() < l) => 2.0 * plain,
+        Op::Store(p, ..) if lane.is_some_and(|l| p.size() < l) => 4.0 * plain,
+        _ => plain,
+    }
+}
+/// The cycles of the shortest way through the loop.
+fn shortest(f: &Func, h: B, body: &HashSet<B>) -> f64 {
+    let order = rpo(f);
+    let mut to: HashMap<B, f64> = HashMap::new();
+    for &b in order.iter().rev().filter(|b| body.contains(b)) {
+        let own: f64 = f.blocks[b].ins.iter().map(|&v| cycles(f, v, None)).sum::<f64>() + 0.25 * matches!(f.blocks[b].term, Term::Br(..)) as u32 as f64;
+        let rest = f.blocks[b].term.succ().iter().filter(|(s, _)| *s != h && body.contains(s)).filter_map(|(s, _)| to.get(s).copied()).reduce(f64::min);
+        to.insert(b, own + rest.unwrap_or(0.0));
+    }
+    to[&h]
+}
+
+/// Puts a copy of the loop behind it, for what is left after a multiple of `turns` turns, which is all
+/// that the loop itself still does. False, with nothing changed, if it is not a counted loop.
+fn split(f: &mut Func, h: B, body: &HashSet<B>, turns: i64) -> bool {
+    let Some(&latch) = body.iter().find(|&&b| f.blocks[b].term.succ().iter().any(|(s, _)| *s == h)) else { return false };
+    let Term::Br(c, t, ta, exit, ea) = f.blocks[latch].term.clone() else { return false };
+    let Op::Cmp(CC::Lt, nx, bound) = f.ops[c as usize] else { return false };
+    let Op::Bin(BO::Add, iv, one) = f.ops[nx as usize] else { return false };
+    let Some(at) = f.blocks[h].params.iter().position(|&p| p == iv) else { return false };
+    let mut list: Vec<B> = body.iter().copied().collect(); list.sort();
+    let made: HashSet<V> = list.iter().flat_map(|&b| f.blocks[b].params.iter().chain(&f.blocks[b].ins)).copied().collect();
+    if t != h || body.contains(&exit) || ta[at] != nx || !matches!(f.ops[one as usize], Op::CI(1)) || made.contains(&bound) { return false; }
+    let (depth, base) = (f.blocks[h].depth, f.blocks.len());
+
+    // The copy. Its marks stay behind: nothing will be moved in it.
+    let mut new: HashMap<V, V> = HashMap::new();
+    for v in list.iter().flat_map(|&b| f.blocks[b].params.iter().chain(&f.blocks[b].ins)).copied().collect::<Vec<_>>() { let n = f.val(f.ops[v as usize].clone(), f.ty[v as usize]); new.insert(v, n); }
+    let of = |x: V| *new.get(&x).unwrap_or(&x);
+    for &n in new.values() { f.ops[n as usize].map(&mut |x| of(x)); }
+    let place: HashMap<B, B> = list.iter().enumerate().map(|(k, &b)| (b, base + k)).collect();
+    let (enter, between, out) = (base + list.len(), base + list.len() + 1, base + list.len() + 2);
+    for &b in &list {
+        let mut n = f.blocks[b].clone();
+        n.params.iter_mut().for_each(|v| *v = of(*v));
+        n.ins = n.ins.into_iter().filter(|&v| f.ops[v as usize] != Op::Here).map(of).collect();
+        n.term.map(&mut |x| of(x));
+        match &mut n.term { Term::Jmp(s, _) => *s = *place.get(s).unwrap_or(s), Term::Br(_, s, _, e, _) => { *s = *place.get(s).unwrap_or(s); *e = *place.get(e).unwrap_or(e) } _ => {} }
+        f.blocks.push(n);
+    }
+
+    // Two ways lead out now, so what is read outside becomes a parameter of the block where they meet.
+    let mut seen: Vec<V> = ea.clone();
+    for b in (0..base).filter(|b| !body.contains(b)) { seen.extend(f.blocks[b].term.uses()); for &v in &f.blocks[b].ins { seen.extend(f.ops[v as usize].uses()); } }
+    seen.retain(|v| made.contains(v)); seen.sort(); seen.dedup();
+    let last: HashMap<V, V> = seen.iter().map(|&v| { let t = f.ty[v as usize]; (v, f.val(Op::Param, t)) }).collect();
+    let end = |x: V| *last.get(&x).unwrap_or(&x);
+    for b in (0..base).filter(|b| !body.contains(b)) {
+        for v in f.blocks[b].ins.clone() { f.ops[v as usize].map(&mut |x| end(x)); }
+        f.blocks[b].term.map(&mut |x| end(x));
+        match &mut f.blocks[b].term { Term::Jmp(s, _) => if *s == h { *s = enter }, Term::Br(_, s, _, e, _) => { if *s == h { *s = enter } if *e == h { *e = enter } } _ => {} }
+    }
+    let o = place[&h];
+    let first: Vec<V> = f.blocks[h].params.clone().into_iter().map(|p| { let t = f.ty[p as usize]; f.val(Op::Param, t) }).collect();
+    let (from, ty) = (first[at], f.ty[iv as usize]);
+    // `left` is exact read as unsigned if there is a turn to do. Without one, the old loop decides.
+    let left = f.val(Op::Bin(BO::Sub, bound, from), ty);
+    let k = f.val(Op::CI(-turns), ty);
+    let whole = f.val(Op::Bin(BO::And, left, k), ty);
+    let limit = f.val(Op::Bin(BO::Add, from, whole), ty);
+    let (under, zero) = (f.val(Op::Cmp(CC::Lt, from, bound), P::Bool), f.val(Op::CI(0), ty));
+    let some = f.val(Op::Cmp(CC::Ne, whole, zero), P::Bool);
+    let both = f.val(Op::Bin(BO::And, under, some), P::Bool);
+    f.blocks.push(Block { params: first.clone(), ins: vec![left, k, whole, limit, under, zero, some, both], term: Term::Br(both, h, first.clone(), o, first), depth: depth - 1 });
+    let more = f.val(Op::Cmp(CC::Lt, nx, bound), P::Bool);
+    f.blocks.push(Block { params: vec![], ins: vec![more], term: Term::Br(more, o, ta.clone(), out, seen.clone()), depth: depth - 1 });
+    f.blocks.push(Block { params: seen.iter().map(|&v| last[&v]).collect(), ins: vec![], term: Term::Jmp(exit, ea.iter().map(|&v| end(v)).collect()), depth: depth - 1 });
+    let again = f.val(Op::Cmp(CC::Lt, nx, limit), P::Bool);
+    f.blocks[latch].ins.push(again);
+    f.blocks[latch].term = Term::Br(again, h, ta, between, vec![]);
+    let Term::Br(_, _, _, e, a) = &mut f.blocks[place[&latch]].term else { unreachable!() };
+    (*e, *a) = (out, seen.iter().map(|&v| of(v)).collect());
+    true
 }
 
 /// Removes the marks, which nothing after this pass needs.

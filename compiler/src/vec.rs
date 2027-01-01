@@ -358,6 +358,16 @@ fn join(o: BO, a: V, b: V, lanes: i64, put: &mut dyn FnMut(Op) -> V) -> V {
 /// A comparison as the lanes compute it: `cc` on `a` and `b`, which may be the operands the other way
 /// round, with the top bit of every lane inverted if `flip`; the mask means the opposite if `not`.
 struct Test { cc: CC, a: V, b: V, flip: bool, not: bool }
+/// The instruction that does a whole selection: `a > b ? a : b` and its relatives are the larger or the
+/// smaller value. There is none for 64-bit lanes, and floats with a NaN or two zeros differ.
+fn extreme(f: &Func, tests: &HashMap<V, Test>, sel: V, lane: i64) -> Option<(BO, V, V)> {
+    let Op::Sel(c, x, y) = f.ops[sel as usize] else { return None };
+    let &Test { cc, a, b, flip, not } = tests.get(&c)?;
+    if cc != CC::Gt || lane == 8 || f.ty[a as usize].float() { return None; }
+    let (x, y) = if not { (y, x) } else { (x, y) };
+    let larger = if (x, y) == (a, b) { true } else if (x, y) == (b, a) { false } else { return None };
+    Some((match (larger, flip) { (true, false) => BO::MaxS, (false, false) => BO::MinS, (true, true) => BO::MaxU, _ => BO::MinU }, a, b))
+}
 /// The one place that decides how `v`, a comparison, is computed with lanes of `lane` bytes.
 /// Lanes compare as signed integers, so both sides must be exact there, or be exact as unsigned ones
 /// and have their top bit inverted, which keeps the order. Each side is judged by itself: widening
@@ -384,8 +394,13 @@ fn test(f: &Func, v: V, lane: i64, memo: &mut HashMap<V, Range>) -> Option<Test>
 /// A loop that can be computed in lanes of `lane` bytes: its counter and that parameter's position, the
 /// limit, every value of the body, what it carries, and the plan.
 struct Ready { iv: V, at: usize, bound: V, inside: HashSet<V>, reds: Vec<Reduction>, lane: i64, planned: Planned }
-/// Whether the loop of block `h` alone will be vectorised.
-pub fn fits(f: &Func, h: B) -> bool { examine(f, h, 1).is_some() }
+/// Whether the loop of block `h` alone will be vectorised: the bytes of its lanes, and the number of turns
+/// of which the vector loops leave no multiple undone.
+pub fn fits(f: &Func, h: B) -> Option<(i64, i64)> {
+    let lane = examine(f, h, 1)?.lane;
+    let last = if lane < 4 { examine(f, h, 4).map_or(lane, |r| r.lane) } else { lane };
+    Some((lane, 32 / last))
+}
 /// Everything that decides whether a loop is vectorised, with the narrowest exact lane of at least
 /// `min` bytes. Changes nothing.
 fn examine(f: &Func, h: B, min: i64) -> Option<Ready> {
@@ -467,6 +482,8 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
     let mut inverted: HashMap<V, V> = HashMap::new();
     // Masks for conditions that the loop does not change.
     let mut fixed: HashMap<V, V> = HashMap::new();
+    // Comparisons that some selection reads as a mask.
+    let masks: HashSet<V> = bl.ins.iter().filter_map(|&v| match f.ops[v as usize] { Op::Sel(c, ..) if extreme(f, &tests, v, lane).is_none() => Some(c), _ => None }).collect();
     for &v in bl.ins.iter().filter(|v| !skip.contains(v)) {
         let mut o = f.ops[v as usize].clone();
         let t = f.ty[v as usize];
@@ -500,6 +517,7 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
             Op::Un(o, a) => { let a = vec_of(f, a, &m, &mut pins); mk(f, Op::VUn(o, a), t, vf) }
             // A mask. What uses it knows from `tests` whether it means the opposite.
             Op::Cmp(..) | Op::FCmp(..) => {
+                if !masks.contains(&v) { continue; }
                 let Test { cc, a, b, flip, .. } = tests[&v];
                 let [a, b] = [a, b].map(|x| {
                     if !flip { return vec_of(f, x, &m, &mut pins); }
@@ -515,7 +533,7 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
                 });
                 mk(f, Op::VCmp(cc, a, b), P::I64, vf)
             }
-            Op::Sel(c, x, y) => {
+            Op::Sel(c, x, y) => if let Some((o, a, b)) = extreme(f, &tests, v, lane) { let (a, b) = (vec_of(f, a, &m, &mut pins), vec_of(f, b, &m, &mut pins)); mk(f, Op::VBin(o, a, b), t, vf) } else {
                 let (mask, not) = match tests.get(&c) {
                     Some(test) => (m[&c], test.not),
                     // Decided before the loop: the same answer in every lane.
@@ -523,6 +541,8 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
                 };
                 let (x, y) = if not { (y, x) } else { (x, y) };
                 let zero = |f: &Func, x: V| matches!(f.ops[x as usize], Op::CI(0) | Op::CF(0));
+                // Every bit set is what the mask holds already.
+                if zero(f, y) && matches!(f.ops[x as usize], Op::CI(k) if k << (64 - 8 * lane) >> (64 - 8 * lane) == -1) { m.insert(v, mask); continue; }
                 let o = if zero(f, y) { Op::VBin(BO::And, mask, vec_of(f, x, &m, &mut pins)) } else if zero(f, x) { Op::VBin(BO::AndN, mask, vec_of(f, y, &m, &mut pins)) }
                     else { let (x, y) = (vec_of(f, x, &m, &mut pins), vec_of(f, y, &m, &mut pins)); Op::VSel(mask, x, y) };
                 mk(f, o, t, vf)
