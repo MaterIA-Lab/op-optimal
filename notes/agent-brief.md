@@ -84,7 +84,7 @@ Same algorithm, same input, same checksum. Kernel time only, one pinned core, in
 ## Run ledger
 
 <!-- RUNS:START -->
-12 runs: 6 promising, 6 diagnostic.
+13 runs: 7 promising, 6 diagnostic.
 
 | Run | Date | Verdict | Idea | Result | Baseline | Closes | Opens | Model |
 |---|---|---|---|---|---|---|---|---|
@@ -100,6 +100,7 @@ Same algorithm, same input, same checksum. Kernel time only, one pinned core, in
 | [2026-12-31-unrolling](../runs/2026-12-31-unrolling/) | 2026-12-31 21:15 | promising | — | matrix product 1.20× (before 0.95×); 1.040× overall (before 1.000×), 0.88× to 1.28× per kernel | fastest of gcc, clang and Rust per kernel | unrolling by the rotation period; unrolled vector loops | loads carried to the next turn (sparse product); unrolling of scalar loops with a cheap way in | claude-opus-5-6 (configured id; the serving model may differ) |
 | [2026-12-31-carried-values](../runs/2026-12-31-carried-values/) | 2026-12-31 22:42 | promising | — | 1.065× overall (before 1.043×), 0.95× to 1.29× per kernel; sparse product 0.96× (before 0.89×), SHA-256 1.04× (before 0.99×) | fastest of gcc, clang and Rust per kernel | loads carried to the next turn (sparse product) | confirm the goal on a second host and a dedicated machine; carried loads behind a check | claude-opus-5-6 (configured id; the serving model may differ) |
 | [2027-01-01-reductions](../runs/2027-01-01-reductions/) | 2027-01-01 04:00 | promising | — | 11 loops that compute one value, at 1,000 elements 3.9× to 26.7× as fast as before and 0.91× to 6.94× the best reference; the six kernels compile to the same bytes, 1.069× overall on this host | fastest of gcc, clang and Rust per loop (C allowed to reassociate floats, Rust with algebraic_add) | integer reductions; reassociable float sums; second host for milestone 1 | reductions of elements reached through an index; a fixed order for float sums once WebAssembly exists | claude-opus-5-6 (configured id; the serving model may differ) |
+| [2027-01-01-facts-after-branches](../runs/2027-01-01-facts-after-branches/) | 2027-01-01 08:54 | promising | — | 11 of 11 correct programs rejected for this reason are now accepted (21 of 24 first drafts pass, before 9); 0 of 554,626 false statements accepted; checking takes 1.07× as long on average, 1.31× at most on existing programs | the compiler at d77dec4 | facts lost after an if; messages that use one name for two values | an if in a loop turned into a selection; conditions on array elements | claude-opus-5-6 (configured id; the serving model may differ) |
 
 Summaries, oldest first:
 
@@ -115,4 +116,5 @@ Summaries, oldest first:
 - **2026-12-31-unrolling** (promising): Repeating small vector loops four times between two tests makes the matrix product 1.27 times as fast (3.13 to 2.47 ms) and the average over six tests 1.04× the fastest of gcc, clang and Rust, on one machine. The same idea made SHA-256 4.5% slower and was dropped there, because the copies it removes cost nothing on this processor. The sparse product, at 0.88×, is the only test under the 0.90× floor.
 - **2026-12-31-carried-values** (promising): The compiler now keeps a value that one turn of a loop reads or writes if a later turn needs it again. The sparse product runs 1.08 times and SHA-256 1.05 times as fast, and the average over six tests is 1.065× the fastest of gcc, clang and Rust. For the first time no test is under the 0.90× floor of the goal, but on one shared machine only.
 - **2027-01-01-reductions** (promising): Loops that add up, count, or look for the largest or smallest element now work on many elements at once. At 1,000 elements they run 4 to 27 times as fast as before, and between 0.91 and 6.9 times as fast as the best of gcc, clang and Rust. A second machine also meets the speed goal of the project, 1.069× on average over six tests, which these changes do not affect.
+- **2027-01-01-facts-after-branches** (promising): The compiler forgot what it knew when the two paths of an if met again, so it rejected correct programs. Of 24 common programs written by an AI that had only read our guide, 11 correct ones failed for this reason; now all 11 are accepted and print the right result. None of 554,626 false statements was accepted. Speed of the generated programs does not change.
 <!-- RUNS:END -->
