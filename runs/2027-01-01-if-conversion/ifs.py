@@ -30,6 +30,9 @@ L = {
                   "if *a < k { let x = *b; let y = (x.wrapping_mul(31).wrapping_add(7)) ^ (x >> 3); let z = (y.wrapping_mul(17).wrapping_add(x)) ^ (y >> 5); let w = (z.wrapping_mul(13).wrapping_add(y)) ^ (z >> 7); let v = (w.wrapping_mul(11).wrapping_add(z)) ^ (w >> 2); *d = (v.wrapping_mul(7).wrapping_add(w)) ^ (v >> 9); }"),
     "heavy_f64": ("f64", "f64", "", "", "if a[i] < k { let x = sqrt(b[i] + 1.0); let y = sqrt(x / (b[i] + 2.0)); d[i] = sqrt(y / (x + 3.0)); }", "if (a[i] < k) { double x = sqrt(b[i] + 1.0); double y = sqrt(x / (b[i] + 2.0)); d[i] = sqrt(y / (x + 3.0)); }",
                   "if *a < k { let x = (*b + 1.0).sqrt(); let y = (x / (*b + 2.0)).sqrt(); *d = (y / (x + 3.0)).sqrt(); }"),
+    "steps_u8": ("u8", "u8", "", "", "if a[i] < k { let x = b[i]; let y = (x +% 3) ^ 5; let z = (y +% x) ^ 9; let w = (z +% y) ^ 17; let v = (w +% z) ^ 33; d[i] = (v +% w) ^ (y +% 1); }",
+                 "if (a[i] < k) { uint8_t x = b[i], y = (uint8_t)(x + 3) ^ 5, z = (uint8_t)(y + x) ^ 9, w = (uint8_t)(z + y) ^ 17, v = (uint8_t)(w + z) ^ 33; d[i] = (uint8_t)(v + w) ^ (uint8_t)(y + 1); }",
+                 "if *a < k { let x = *b; let y = x.wrapping_add(3) ^ 5; let z = y.wrapping_add(x) ^ 9; let w = z.wrapping_add(y) ^ 17; let v = w.wrapping_add(z) ^ 33; *d = v.wrapping_add(w) ^ y.wrapping_add(1); }"),
     "argmax": ("i32", "i32", "i64", "0", "if a[i] < k && b[i] > m { m = b[i]; s = i; }", "if (a[i] < k && b[i] > m) { m = b[i]; s = i; }"),
 }
 CT = {"u8": "uint8_t", "i16": "int16_t", "i32": "int32_t", "i64": "int64_t", "f64": "double", "f32": "float"}
