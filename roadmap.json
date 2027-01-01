@@ -20,7 +20,7 @@
           "text_es": "5.000 programas aleatorios sin ninguna discrepancia",
           "met": true,
           "runs": [
-            "2026-12-30-scalar-baseline"
+            "2026-12-30-simd-and-rotations"
           ]
         }
       ]
