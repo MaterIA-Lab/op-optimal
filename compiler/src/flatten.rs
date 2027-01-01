@@ -29,7 +29,7 @@ pub fn run(f: &mut Func, all: bool, tidy: impl Fn(&mut Func)) {
         let stays = |&v: &V| matches!(f.ops[v as usize], Op::Call(..) | Op::Rt(..) | Op::Check(..) | Op::OvBin(..));
         if body.iter().any(|&b| f.blocks[b].ins.iter().any(stays)) { continue; }
         let before = preheader(f, &mut list, at);
-        let Some(alone) = Alone::new(f, h, &body) else { continue };
+        let Some(alone) = Alone::new(f, h, &body, before) else { continue };
         let flat = |mut g: Func| -> Option<Func> {
             if !straighten(&mut g, h, body.clone()) { return None; }
             // The marks have served.
@@ -66,9 +66,9 @@ pub fn run(f: &mut Func, all: bool, tidy: impl Fn(&mut Func)) {
 
 /// A loop taken out of its function, so that a trial costs what the loop is long and not what the
 /// function is. Block 0 leads to it. Behind it, one block reads what the rest of the function reads.
-struct Alone { f: Func, exit: B, args: Vec<V>, live: Vec<V> }
+struct Alone { f: Func, exit: B, args: Vec<V>, live: Vec<V>, known: Vec<V> }
 impl Alone {
-    fn new(f: &Func, h: B, body: &HashSet<B>) -> Option<Alone> {
+    fn new(f: &Func, h: B, body: &HashSet<B>, before: B) -> Option<Alone> {
         // One way out, at the end of a turn.
         let outs: Vec<(B, Vec<V>)> = body.iter().flat_map(|&b| f.blocks[b].term.succ()).filter(|(s, _)| !body.contains(s)).map(|(s, a)| (s, a.clone())).collect();
         let [(exit, args)] = &outs[..] else { return None };
@@ -78,24 +78,22 @@ impl Alone {
         live.retain(|v| made.contains(v)); live.sort(); live.dedup();
         let blocks = f.blocks.iter().enumerate().map(|(b, o)| if body.contains(&b) { o.clone() } else { Block::default() }).collect();
         let mut g = Func { name: f.name.clone(), params: vec![], blocks, ops: f.ops.clone(), ty: f.ty.clone(), lanes: f.lanes.clone(), ret: None, free: f.free.clone() };
-        // What the loop starts with is unknown here, and replaced in `put_back`.
-        let first: Vec<V> = f.blocks[h].params.iter().map(|&p| g.val(Op::Param, f.ty[p as usize])).collect();
-        g.params = first.clone();
+        let Term::Jmp(_, first) = f.blocks[before].term.clone() else { unreachable!("a preheader only leads to its loop") };
+        // The constants that the loop reads come along, so that equal ones are found to be equal.
+        let mut known: Vec<V> = body.iter().flat_map(|&b| f.blocks[b].ins.iter().flat_map(|&v| f.ops[v as usize].uses()).chain(f.blocks[b].term.uses())).chain(first.iter().copied()).collect();
+        known.retain(|v| !made.contains(v) && matches!(f.ops[*v as usize], Op::CI(_) | Op::CF(_))); known.sort(); known.dedup();
         let depth = f.blocks[h].depth.saturating_sub(1);
-        g.blocks[0] = Block { params: vec![], ins: vec![], term: Term::Jmp(h, first), depth };
+        g.blocks[0] = Block { params: vec![], ins: known.clone(), term: Term::Jmp(h, first), depth };
         let out = g.blocks.len();
         let ps: Vec<V> = live.iter().map(|&v| g.val(Op::Param, f.ty[v as usize])).collect();
         // A call to no function keeps the values alive.
         let read = g.val(Op::Call(usize::MAX, ps.clone()), P::Bool);
         g.blocks.push(Block { params: ps, ins: vec![read], term: Term::Ret(None), depth });
         for &b in body { match &mut g.blocks[b].term { Term::Jmp(s, a) => if s == exit { *s = out; *a = live.clone(); }, Term::Br(_, s, a, e, ea) => { if s == exit { *s = out; *a = live.clone(); } if e == exit { *e = out; *ea = live.clone(); } } _ => {} } }
-        Some(Alone { f: g, exit: *exit, args: args.clone(), live })
+        Some(Alone { f: g, exit: *exit, args: args.clone(), live, known })
     }
     /// Puts the changed loop `g` in place of the blocks `body` of `f`, which are entered from `before`.
     fn put_back(self, f: &mut Func, mut g: Func, before: B, body: &HashSet<B>) {
-        let Term::Jmp(_, start) = f.blocks[before].term.clone() else { unreachable!("a preheader only leads to its loop") };
-        let begin = g.params.iter().copied().zip(start).collect();
-        rewrite(&mut g, &begin);
         let base = f.blocks.len();
         // The block `out` may have become the end of another one.
         let end = (0..g.blocks.len()).find(|&b| matches!(g.blocks[b].term, Term::Ret(_))).expect("a way out");
@@ -110,7 +108,7 @@ impl Alone {
         }
         (f.ops, f.ty, f.lanes, f.free) = (g.ops, g.ty, g.lanes, g.free);
         let first = std::mem::take(&mut g.blocks[0]);
-        f.blocks[before].ins.extend(first.ins);
+        f.blocks[before].ins.extend(first.ins.into_iter().filter(|v| !self.known.contains(v)));
         f.blocks[before].term = first.term;
         for (b, o) in g.blocks.into_iter().enumerate() { if b >= base { f.blocks.push(o); } else if body.contains(&b) { f.blocks[b] = o; } }
     }
