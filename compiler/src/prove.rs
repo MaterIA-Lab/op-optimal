@@ -2,7 +2,7 @@
 //! hypotheses and the of pairs of hypotheses (needed for non-linear indices such as `y*w + x < h*w`).
 //! Whatever it finds is re-checked by `kernel::verify` before anybody relies on it.
 use crate::kernel::{Cert, Raw};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub type Poly = Raw;
 pub fn cst(c: i128) -> Poly { if c == 0 { Poly::new() } else { Poly::from([(vec![], c)]) } }
@@ -48,7 +48,8 @@ impl Q {
 }
 
 /// Finds x >= 0 with sum_j x_j * col_j = (0, ..., 0, -1), where the last entry is the constant term.
-fn simplex(cols: &[&Poly]) -> Option<Vec<(usize, i128)>> {
+/// `steep` says for how many steps to take the largest gain first.
+fn simplex(cols: &[&Poly], steep: usize) -> Option<Vec<(usize, i128)>> {
     let one: Vec<u32> = vec![];
     let mut mons: Vec<&Vec<u32>> = cols.iter().flat_map(|c| c.keys()).filter(|m| !m.is_empty()).collect::<BTreeSet<_>>().into_iter().collect();
     mons.push(&one);
@@ -71,7 +72,7 @@ fn simplex(cols: &[&Poly]) -> Option<Vec<(usize, i128)>> {
         }
         let pos = (0..n).filter(|&j| obj[j].0 > 0);
         // Largest gain first; Bland's rule later, so degenerate problems still terminate.
-        let e = if it < 60 { pos.max_by(|&a, &b| (obj[a].0 as f64 / obj[a].1 as f64).total_cmp(&(obj[b].0 as f64 / obj[b].1 as f64)))? } else { let mut p = pos; p.next()? };
+        let e = if it < steep { pos.max_by(|&a, &b| (obj[a].0 as f64 / obj[a].1 as f64).total_cmp(&(obj[b].0 as f64 / obj[b].1 as f64)))? } else { let mut p = pos; p.next()? };
         let mut out: Option<(usize, Q)> = None;
         for i in 0..m { if t[i][e].0 > 0 {
             let r = t[i][n].mul(Q(t[i][e].1, t[i][e].0))?;
@@ -97,16 +98,28 @@ pub fn prove(hyps: &[Poly], goal: &Poly) -> Option<Cert> {
     if let Some(c) = as_const(&neg) { if c < 0 { return Some(Cert { terms: vec![], goal_mult: 1 }); } }
     // Relevance: hypotheses connected to the goal through shared variables.
     let mut vars: BTreeSet<u32> = neg.keys().flatten().copied().collect();
+    // A goal without variables only follows from hypotheses that contradict each other, wherever they are.
+    if vars.is_empty() { vars = hyps.iter().flat_map(|h| h.keys()).flatten().copied().collect(); }
     let mut sel: Vec<usize> = vec![];
-    for round in 0..4 {
+    // Of hypotheses that differ only in the constant, the smallest says it all. Leaving out the others also
+    // keeps the limits of the types, near 2^63, from making the exact fractions overflow.
+    let mut best: BTreeMap<Vec<(&Vec<u32>, i128)>, (i128, usize)> = BTreeMap::new();
+    for (i, h) in hyps.iter().enumerate() {
+        let (part, c) = (h.iter().filter(|(m, _)| !m.is_empty()).map(|(m, c)| (m, *c)).collect(), h.get(&vec![] as &Vec<u32>).copied().unwrap_or(0));
+        let e = best.entry(part).or_insert((c, i));
+        if c < e.0 { *e = (c, i); }
+    }
+    let best: BTreeSet<usize> = best.values().map(|b| b.1).collect();
+    for round in 0..64 {
         let mut add = vec![];
         for (i, h) in hyps.iter().enumerate() {
-            if !sel.contains(&i) && h.keys().flatten().any(|v| vars.contains(v)) { add.push(i); }
+            if best.contains(&i) && !sel.contains(&i) && h.keys().flatten().any(|v| vars.contains(v)) { add.push(i); }
         }
-        if add.is_empty() || (round > 1 && sel.len() + add.len() > 60) { break; }
+        if add.is_empty() || (round > 1 && sel.len() + add.len() > if round < 4 { 60 } else { 160 }) { break; }
         for &i in &add { vars.extend(hyps[i].keys().flatten()); }
         sel.extend(add);
-        if let Some(c) = attempt(hyps, &sel, &neg) { return Some(c); }
+        // Values that depend on each other in a long row, as after many `if`s, need many rounds.
+        if round < 4 || round % 8 == 0 { if let Some(c) = attempt(hyps, &sel, &neg) { return Some(c); } }
     }
     attempt(hyps, &sel, &neg)
 }
@@ -130,7 +143,8 @@ fn attempt(hyps: &[Poly], sel: &[usize], neg: &Poly) -> Option<Cert> {
     cols.extend(&prods);
     cols.push(neg);
     let g = src.len();
-    let sol = simplex(&cols)?;
+    // The steepest steps are usually the fewest, but with constants near 2^63 their fractions can overflow.
+    let sol = simplex(&cols, 60).or_else(|| if cols.iter().any(|c| c.values().any(|k| k.abs() > 1 << 60)) { simplex(&cols, 0) } else { None })?;
     Some(Cert { goal_mult: sol.iter().find(|s| s.0 == g).map_or(0, |s| s.1), terms: sol.iter().filter(|s| s.0 != g).map(|(i, m)| (*m, src[*i].clone())).collect() })
 }
 

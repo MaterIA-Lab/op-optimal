@@ -35,7 +35,7 @@ def fbits(x): return "nan" if x != x else str(struct.unpack("Q", struct.pack("d"
 
 class Gen:
     def __init__(s, seed):
-        s.r = random.Random(seed); s.n = 0; s.vars = {}; s.mut = set(); s.arr = {}; s.loop = 0
+        s.r = random.Random(seed); s.n = 0; s.vars = {}; s.mut = set(); s.arr = {}; s.loop = 0; s.flags = {}
         s.base = []; s.floats = {}; s.fns = []; s.nest = 0
     def name(s): s.n += 1; return f"v{s.n}"
     def lit(s, t):
@@ -99,19 +99,81 @@ class Gen:
             a, fa = s.cond(d - 1); b, fb = s.cond(d - 1); o = r.choice(["&&", "||"])
             return (f"({a} {o} {b})", (lambda e: fa(e) and fb(e)) if o == "&&" else (lambda e: fa(e) or fb(e)))
         if d > 0 and r.random() < .1: a, fa = s.cond(d - 1); return (f"!({a})", lambda e: not fa(e))
+        if s.flags and r.random() < .15: v = r.choice(sorted(s.flags)); return v, lambda e: e[v]
         t = r.choice(list(T)); a, fa = s.expr(t, d); b, fb = s.expr(t, d); o = r.choice(["<", "<=", ">", ">=", "==", "!="])
         import operator as O
         g = {"<": O.lt, "<=": O.le, ">": O.gt, ">=": O.ge, "==": O.eq, "!=": O.ne}[o]
         return (f"({a} {o} {b})", lambda e: g(fa(e), fb(e)))
     def block(s, n, d, ind):
-        keep = dict(s.vars); src, fs = [], []
+        keep, flags = dict(s.vars), dict(s.flags); src, fs = [], []
         for _ in range(n): a, f = s.stmt(d, ind); src.append(a); fs.append(f)
-        s.vars = keep
+        s.vars, s.flags = keep, flags
         def run(e):
             for f in fs: f(e)
         return "\n".join(src), run
+    def cursor(s, ind):
+        """A position moved by branches, `select`, `min`, loops that stop early and kept conditions, then
+        used as an index without a mask. Whether it is inside the array needs what every branch left."""
+        r = s.r; p = "    " * ind; v, ok, z = s.name(), s.name(), s.name(); A = r.choice(sorted(s.arr)); t, L = s.arr[A]
+        import operator as O
+        ops = {"<": O.lt, "<=": O.le, ">": O.gt, ">=": O.ge, "==": O.eq, "!=": O.ne}
+        near = lambda: r.choice([0, 0, 1, 2, L - 2, L - 1, L - 1, L, -1, r.randrange(L)])
+        def test():
+            if r.random() < .3: return s.cond(1)
+            o, c = r.choice(list(ops)), near(); return f"{v} {o} {c}", lambda e: ops[o](e[v], c)
+        def value():
+            k, c = r.random(), near(); d = r.choice([1, 1, 2, -1, -1, -2])
+            if k < .6: return f"{v} + {d}" if d > 0 else f"{v} - {-d}", lambda e: e[v] + d
+            if k < .75: return f"min({v}, {c})", lambda e: min(e[v], c)
+            if k < .9: return f"max({v}, {c})", lambda e: max(e[v], c)
+            return f"{c}", lambda e: c
+        def inside():
+            lo, hi = r.choice([0, 0, 0, 1, -1]), r.choice([L, L, L, L - 1, L + 1])
+            if r.random() < .8: return f"{lo} <= {v} && {v} < {hi}", lambda e: lo <= e[v] < hi
+            return f"!({v} < {lo} || {v} >= {hi})", lambda e: lo <= e[v] < hi
+        at = r.randrange(L); start = r.random() < .5; lines, fs = [f"{p}var {v}: i64 = {at};", f"{p}var {ok}: bool = {str(start).lower()};"], []
+        for _ in range(r.randint(2, 5)):
+            k = r.random(); (c, fc), (a, fa), (b, fb) = test(), value(), value()
+            if k < .35:
+                lines.append(f"{p}if {c} {{ {v} = {a}; }}"); fs.append(lambda e, fc=fc, fa=fa: e.__setitem__(v, fa(e)) if fc(e) else None)
+            elif k < .55:
+                lines.append(f"{p}if {c} {{ {v} = {a}; }} else {{ {v} = {b}; }}"); fs.append(lambda e, fc=fc, fa=fa, fb=fb: e.__setitem__(v, fa(e) if fc(e) else fb(e)))
+            elif k < .65:
+                lines.append(f"{p}{v} = select({c}, {a}, {b});"); fs.append(lambda e, fc=fc, fa=fa, fb=fb: e.__setitem__(v, fa(e) if fc(e) else fb(e)))
+            elif k < .85:
+                # The loop may end at its bound, by `break`, or have no turns.
+                lo, hi = r.randint(-2, 3), r.randint(-2, 6); i = s.name(); first = r.random() < .5; w = f"if {c} {{ break; }}"; u = f"{v} = {a};"
+                if r.random() < .5: lines.append(f"{p}for {i} in {lo}..{hi} {{ {w if first else u} {u if first else w} }}")
+                else: lines.append(f"{p}var {i}: i64 = {lo};\n{p}while {i} < {hi} invariant {i} >= {lo} {{ {i} = {i} + 1; {w if first else u} {u if first else w} }}")
+                def g(e, lo=lo, hi=hi, first=first, fc=fc, fa=fa):
+                    for _ in range(lo, hi):
+                        if first and fc(e): break
+                        e[v] = fa(e)
+                        if not first and fc(e): break
+                fs.append(g)
+            else:
+                c, fc = inside(); lines.append(f"{p}{ok} = {c};"); fs.append(lambda e, fc=fc: e.__setitem__(ok, fc(e)))
+        x, fx = s.expr(t, 1); k = r.random(); how = f"{A}[{v}] = {x};"
+        def use(e):
+            if not 0 <= e[v] < L: raise Trap()
+            e[A][e[v]] = fx(e)
+        c, fc = (ok, lambda e: e[ok]) if k < .3 else inside() if k < .6 else (None, None)
+        lines.append(f"{p}if {c} {{ {how} }}" if c else p + how); lines.append(f"{p}print_i64({v}); newline();")
+        def run(e):
+            e[v], e[ok] = at, start
+            for f in fs: f(e)
+            if not fc or fc(e): use(e)
+            e["out"].append(str(e[v]))
+        return "\n".join(lines), run
     def stmt(s, d, ind):
         r = s.r; p = "    " * ind; k = r.random()
+        if r.random() < .05:
+            # A bool that keeps what a condition said.
+            old = [v for v in s.flags if s.flags[v]]; c, f = s.cond(1); n = r.choice(old) if old and r.random() < .6 else s.name(); new = n not in s.flags; w = r.choice(["let", "var", "var"])
+            if new: s.flags[n] = w == "var"
+            def g(e): e[n] = f(e)
+            return f"{p}{w + ' ' if new else ''}{n}{': bool' if new else ''} = {c};", g
+        if s.arr and r.random() < .06: return s.cursor(ind)
         if k < .3 or not s.mut:
             t = r.choice(list(T)); a, f = s.expr(t, 3); n = s.name(); s.vars[n] = t; w = "let"
             if r.random() < .7: w = "var"; s.mut.add(n)

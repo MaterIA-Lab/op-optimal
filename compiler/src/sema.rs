@@ -5,9 +5,10 @@
 //! and the function must declare the `trap` effect. Nothing is ever silently assumed.
 use crate::ast::*;
 use crate::ir::{self, Func, Op, Rt, Term, BO, CC, Ov, UO, V};
-use crate::kernel;
+use crate::cases::{self, Case, Fact, Open, Split};
 use crate::prove::{self, atom, cst, lin, Poly};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 #[derive(Clone, Debug)]
 struct Sc { p: P, lo: Option<V>, hi: Option<V> }
@@ -22,13 +23,21 @@ pub struct Stats { pub proved: usize, pub trivial: usize, pub checked: usize }
 pub struct FnReport { pub name: String, pub std: bool, pub proved: usize, pub trivial: usize, pub pending: Vec<(Pos, String)> }
 pub struct Module { pub fns: Vec<Func>, pub traps: Vec<Trap>, pub strs: Vec<Vec<u8>>, pub report: Vec<FnReport> }
 
-struct Loop { brk: ir::B, cont: ir::B, vars: Vec<usize>, env_len: usize, regions: usize, has_break: bool, inv: Vec<Expr>, step: Option<(V, V)> }
+struct Loop { brk: ir::B, cont: ir::B, vars: Vec<usize>, env_len: usize, regions: usize, facts: usize, breaks: Vec<Case>, inv: Vec<Expr>, step: Option<(V, V)> }
+
+/// What was not proved, for the message.
+enum Goal { Ge(Poly), Ne(Poly, Poly), /// Explained already, or with nothing to add.
+    Said(Vec<String>) }
 
 struct Cx<'a> {
     prog: &'a Program, ids: &'a HashMap<String, usize>, consts: &'a HashMap<String, (P, EK)>,
     traps: &'a mut Vec<Trap>, strs: &'a mut Vec<Vec<u8>>,
     decl: &'a Fn, f: Func, cur: ir::B, dead: bool, depth: u32,
-    env: Env, facts: Vec<Poly>, poly: Vec<Poly>, itv: Vec<(i128, i128)>, names: HashMap<V, String>,
+    env: Env, facts: Vec<Fact>, poly: Vec<Poly>, itv: Vec<(i128, i128)>, names: HashMap<V, String>, origin: HashMap<V, String>,
+    /// Set to learn why `holds` says no.
+    explain: Option<Vec<String>>,
+    /// The caller's names, while a contract is read with those of the callee.
+    outer: Option<Env>,
     loops: Vec<Loop>, regions: Vec<V>, stats: Stats, pending: Vec<(Pos, String)>, ghost: bool,
     /// Evaluating a contract the other side already checked: obligations become facts.
     trust: bool,
@@ -49,7 +58,7 @@ pub fn lower(prog: &Program) -> Result<Module, Vec<Diag>> {
     let mut m = Module { fns: vec![], traps: vec![], strs: vec![], report: vec![] };
     for d in &prog.fns {
         let mut cx = Cx { prog, ids: &ids, consts: &consts, traps: &mut m.traps, strs: &mut m.strs, decl: d, f: Func::new(&d.name, d.ret.as_ref().map(|t| t.p)), cur: 0, dead: false, depth: 0,
-            env: vec![], facts: vec![], poly: vec![], itv: vec![], names: HashMap::new(), loops: vec![], regions: vec![], stats: Stats::default(), pending: vec![], ghost: false, trust: false };
+            env: vec![], facts: vec![], poly: vec![], itv: vec![], names: HashMap::new(), origin: HashMap::new(), outer: None, explain: None, loops: vec![], regions: vec![], stats: Stats::default(), pending: vec![], ghost: false, trust: false };
         match cx.func() {
             Ok(()) => {
                 m.report.push(FnReport { name: d.name.clone(), std: d.std, proved: cx.stats.proved, trivial: cx.stats.trivial, pending: cx.pending });
@@ -93,7 +102,7 @@ impl<'a> Cx<'a> {
         self.note(v, cst(c), (c, c));
         v
     }
-    fn fresh(&mut self, ty: P, name: &str) -> V { let v = self.f.val(Op::Param, ty); self.note(v, atom(v), ty.range()); self.names.insert(v, name.into()); v }
+    fn fresh(&mut self, ty: P, name: &str, origin: &str) -> V { let v = self.f.val(Op::Param, ty); self.note(v, atom(v), ty.range()); self.names.insert(v, name.into()); self.origin.insert(v, origin.into()); v }
     fn p(&self, v: V) -> Poly { self.poly[v as usize].clone() }
     /// An empty interval means unreachable code (an operation that always traps); fall back to the type.
     fn iv(&self, v: V) -> (i128, i128) { let i = self.itv[v as usize]; if i.0 > i.1 { self.f.ty[v as usize].range() } else { i } }
@@ -104,32 +113,112 @@ impl<'a> Cx<'a> {
     // ---- proofs -----------------------------------------------------------
     /// a - b - strict >= 0
     fn diff(&self, a: V, b: V, strict: bool) -> Option<Poly> { lin(&lin(&self.p(a), 1, &self.p(b), -1)?, 1, &cst(1), -(strict as i128)) }
-    fn fact(&mut self, p: Option<Poly>) { if let Some(p) = p { if prove::as_const(&p).is_none_or(|c| c < 0) && !self.facts.contains(&p) { self.facts.push(p); } } }
+    fn fact(&mut self, p: Option<Poly>) {
+        let Some(p) = p else { return };
+        if prove::as_const(&p).is_none_or(|c| c < 0) && !self.facts.iter().any(|f| matches!(f, Fact::Ge(q) if *q == p)) { self.facts.push(Fact::Ge(p)); }
+    }
+    /// One of these cases holds.
+    fn either(&mut self, cases: Vec<Case>) { self.facts.push(Fact::Either(Rc::new(Split { cases }))); }
+    /// The facts that `learn` adds, as one case.
+    fn case(&mut self, when: String, is: HashMap<V, Poly>, learn: impl FnOnce(&mut Self)) -> Case {
+        let n = self.facts.len();
+        learn(self);
+        Case { when, is, facts: self.facts.split_off(n) }
+    }
+    /// What the new values `ps` are if control comes from where the variables held `vs`.
+    fn same(&self, ps: &[V], vs: &[V]) -> HashMap<V, Poly> {
+        ps.iter().zip(vs).filter(|(p, _)| { let t = self.f.ty[**p as usize]; t.int() || t == P::Bool }).map(|(&p, &v)| (p, self.p(v))).collect()
+    }
+    /// Order of the new value `p` against the two it can come from, where a case settles it: if the first
+    /// branch made the value larger, `p` is at least what it is in the second. The cases say the same
+    /// and more; these facts spare most goals from looking into them, one `if` after another.
+    /// `old` is the first value made inside the branches: what only one path computes is not compared.
+    fn order(&mut self, p: V, x: V, y: V, fx: &[Fact], fy: &[Fact], old: usize) {
+        if !self.f.ty[p as usize].int() { return; }
+        let new = atom(p);
+        for (this, that, facts) in [(x, y, fx), (y, x, fy)] {
+            let (this, that) = (self.p(this), self.p(that));
+            if that.keys().flatten().any(|v| *v as usize >= old) { continue; }
+            let known: Vec<Fact> = self.facts.iter().chain(facts).filter(|f| matches!(f, Fact::Ge(_))).cloned().collect();
+            for k in [1, -1] {
+                if lin(&this, k, &that, -k).is_some_and(|g| cases::prove(&known, &g, &|v| self.iv(v)).is_ok()) { let f = lin(&new, k, &that, -k); self.fact(f); }
+            }
+        }
+    }
+    /// x != y: one of them is the smaller.
+    fn differ(&mut self, x: &Poly, y: &Poly, pos: Pos) {
+        let less = |a: &Poly, b: &Poly| lin(b, 1, a, -1).and_then(|d| lin(&d, 1, &cst(1), -1));
+        // If one order is known already, one fact says it all.
+        for (a, b) in [(x, y), (y, x)] { if lin(b, 1, a, -1).is_some_and(|d| self.entails(&d).is_some()) { let l = less(a, b); return self.fact(l); } }
+        let (l, g) = (less(x, y), less(y, x));
+        let at = format!("at {}:{}", pos.line, pos.col);
+        let a = self.case(format!("the left side is smaller {at}"), HashMap::new(), |c| c.fact(l));
+        let b = self.case(format!("the left side is larger {at}"), HashMap::new(), |c| c.fact(g));
+        self.either(vec![a, b]);
+    }
     fn entails(&self, g: &Poly) -> Option<bool> {
         // Some(true): needs hypotheses. Some(false): arithmetic only (a constant goal).
-        if let Some(c) = prove::as_const(g) { return if c >= 0 { Some(false) } else if self.facts.is_empty() { None } else { self.search(g) }; }
-        self.search(g)
+        if let Some(c) = prove::as_const(g) { if c >= 0 { return Some(false); } if self.facts.is_empty() { return None; } }
+        self.search(g).ok().map(|_| true)
     }
-    fn search(&self, g: &Poly) -> Option<bool> {
-        let mut hyps = self.facts.clone();
-        let atoms: BTreeSet<u32> = g.keys().chain(hyps.iter().flat_map(|h| h.keys())).flatten().copied().collect();
-        for a in atoms {
-            let (lo, hi) = self.iv(a);
-            hyps.extend(lin(&atom(a), 1, &cst(1), -lo)); hyps.extend(lin(&atom(a), -1, &cst(1), hi));
-        }
-        let c = prove::prove(&hyps, g)?;
-        // The kernel decides. The search is not trusted.
-        if kernel::verify(&hyps, g, &c) { Some(true) } else { None }
+    fn search(&self, g: &Poly) -> Result<(), Open> { cases::prove(&self.facts, g, &|v| self.iv(v)) }
+    /// Whether nothing known allows `x == y`.
+    fn distinct(&self, x: &Poly, y: &Poly) -> Option<bool> {
+        let (a, b) = (lin(x, 1, y, -1)?, lin(y, 1, x, -1)?);
+        if let Some(c) = prove::as_const(&a) { if c != 0 { return Some(false); } }
+        self.unequal(a, b).is_ok().then_some(true)
     }
-    fn show(&self, p: &Poly) -> String {
-        let mut s = String::new();
-        for (m, c) in p.iter().rev() {
-            let n = m.iter().map(|v| self.names.get(v).cloned().unwrap_or(format!("#{v}"))).collect::<Vec<_>>().join("*");
-            let sep = if s.is_empty() { if *c < 0 { "-" } else { "" } } else if *c < 0 { " - " } else { " + " };
-            let a = c.unsigned_abs();
-            s += sep; s += &if n.is_empty() { a.to_string() } else if a == 1 { n } else { format!("{a}*{n}") };
+    /// Looks for a contradiction in x - y >= 0 and y - x >= 0.
+    fn unequal(&self, a: Poly, b: Poly) -> Result<(), Open> {
+        let mut facts = self.facts.clone();
+        facts.push(Fact::Ge(a.clone())); facts.push(Fact::Ge(b));
+        // The opposite of the first, so that the search starts from the values it names.
+        let Some(g) = lin(&a, -1, &cst(1), -1) else { return Err(Open { when: vec![], known: vec![], goal: cst(-1), gave_up: true }) };
+        cases::prove(&facts, &g, &|v| self.iv(v))
+    }
+    /// Why `goal >= 0` is not proved: the case that fails, what is missing and what is known there.
+    /// A name alone is its value at this point; earlier values are written `name@1` and explained.
+    fn why(&self, goal: &Goal) -> Vec<String> {
+        let (g, r, ne) = match goal {
+            Goal::Ge(g) => (g.clone(), self.search(g), false),
+            Goal::Ne(x, y) => match (lin(x, 1, y, -1), lin(y, 1, x, -1)) { (Some(a), Some(b)) => (a.clone(), self.unequal(a, b), true), _ => return vec![] },
+            Goal::Said(n) => return n.clone(),
+        };
+        let Err(o) = r else { return vec![] };
+        let g = &g;
+        let mut ids: BTreeMap<V, usize> = BTreeMap::new();
+        let env = self.outer.as_ref().unwrap_or(&self.env);
+        let current = |v: V| env.iter().find(|(n, b)| matches!(b, Bind::S { v: x, .. } if *x == v) && self.names.get(&v).is_none_or(|m| m == n))
+            .or_else(|| env.iter().find(|(_, b)| matches!(b, Bind::S { v: x, .. } if *x == v))).map(|(n, _)| n.clone());
+        let mut known: Vec<&Poly> = o.known.iter().rev().take(12).collect();
+        known.dedup();
+        for v in [g, &o.goal].into_iter().chain(known.iter().copied()).flat_map(|p| p.keys()).flatten() { if current(*v).is_none() { let n = ids.len() + 1; ids.entry(*v).or_insert(n); } }
+        let label = |v: V| current(v).unwrap_or_else(|| format!("{}@{}", self.names.get(&v).map_or("", |n| n), ids[&v]));
+        let show = |p: &Poly| {
+            let mut s = String::new();
+            for (m, c) in p.iter().rev() {
+                let n = m.iter().map(|v| label(*v)).collect::<Vec<_>>().join("*");
+                let sep = if s.is_empty() { if *c < 0 { "-" } else { "" } } else if *c < 0 { " - " } else { " + " };
+                let a = c.unsigned_abs();
+                s += sep; s += &if n.is_empty() { a.to_string() } else if a == 1 { n } else { format!("{a}*{n}") };
+            }
+            if s.is_empty() { "0".into() } else { s }
+        };
+        let mut r = vec![format!("needed: {} {} 0", show(g), if ne { "!=" } else { ">=" })];
+        if !o.when.is_empty() {
+            r.push(format!("not proved when: {}", o.when.join("; then ")));
+            if prove::as_const(&o.goal).is_some_and(|c| c < 0) { r.push("needed in that case: that it cannot happen".into()); }
+            else if o.goal != *g && !ne { r.push(format!("needed in that case: {} >= 0", show(&o.goal))); }
         }
-        if s.is_empty() { "0".into() } else { s }
+        r.extend(known.iter().map(|f| format!("known: {} >= 0", show(f))));
+        let mut by: Vec<_> = ids.iter().collect(); by.sort_by_key(|(_, n)| **n);
+        for (v, _) in by {
+            let l = label(*v); let o = self.origin.get(v).map_or("a value computed earlier", |o| o);
+            r.push(if l.starts_with('@') || l.contains('.') { format!("`{l}` is {o}") } else { format!("`{l}` is `{}` {o}", self.names[v]) });
+        }
+        if [g, &o.goal].into_iter().chain(known.iter().copied()).flat_map(|p| p.keys()).flatten().any(|v| self.f.ty[*v as usize] == P::Bool) { r.push("a bool counts as 1 if true and 0 if false".into()); }
+        if o.gave_up { r.push(format!("the proof was given up after {} attempts, one for each combination of cases: fewer `if`s in a row between two invariants, or a `prove` or `check` of an intermediate fact, make it shorter", cases::ATTEMPTS)); }
+        r
     }
     /// Obligation `a cc b`. Proved: no code. Not proved: a runtime check, and the `trap` effect.
     fn require(&mut self, cc: CC, a: V, b: V, what: &str, pos: Pos) -> R<()> {
@@ -139,13 +228,13 @@ impl<'a> Cx<'a> {
             CC::Eq => vec![self.diff(a, b, false), self.diff(b, a, false)],
             _ => vec![None],
         };
-        if self.trust { for g in goals { self.fact(g); } return Ok(()); }
+        if self.trust { for g in goals { self.fact(g); } if cc == CC::Ne { let (x, y) = (self.p(a), self.p(b)); self.differ(&x, &y, pos); } return Ok(()); }
         let mut res = vec![];
         for g in &goals { res.push(g.as_ref().and_then(|g| self.entails(g))); }
-        if cc == CC::Ne { for (x, y) in [(a, b), (b, a)] { if let Some(g) = self.diff(x, y, true) { if let Some(r) = self.entails(&g) { res = vec![Some(r)]; } } } }
+        if cc == CC::Ne { let (x, y) = (self.p(a), self.p(b)); res = vec![self.distinct(&x, &y)]; }
         if self.dead { return Ok(()); }
         if res.iter().all(|r| r.is_some()) { if res.iter().any(|r| *r == Some(true)) { self.stats.proved += 1 } else { self.stats.trivial += 1 } return Ok(()); }
-        let miss = goals.iter().zip(&res).find(|(_, r)| r.is_none()).and_then(|(g, _)| g.as_ref()).map(|g| self.show(g));
+        let miss = goals.iter().zip(&res).find(|(_, r)| r.is_none()).and_then(|(g, _)| g.clone()).map_or(Goal::Ne(self.p(a), self.p(b)), Goal::Ge);
         // A 64-bit unsigned compare is only meaningful if the signed side is not negative.
         for (x, y) in [(a, b), (b, a)] {
             if self.f.ty[x as usize] == P::U64 && self.f.ty[y as usize] != P::U64 && self.iv(y).0 < 0 && !self.entails(&self.p(y)).is_some() {
@@ -160,15 +249,15 @@ impl<'a> Cx<'a> {
         let t = self.trap(what, pos);
         self.emit(Op::Check(c, t), P::Bool);
         for g in goals { self.fact(g); }
+        if cc == CC::Ne { let (x, y) = (self.p(a), self.p(b)); self.differ(&x, &y, pos); }
         Ok(())
     }
     fn trap(&mut self, what: &str, pos: Pos) -> u32 { self.traps.push(Trap { what: what.into(), pos, std: self.decl.std }); (self.traps.len() - 1) as u32 }
-    fn pend(&mut self, what: &str, pos: Pos, goal: Option<String>) -> R<()> {
-        if self.ghost { return Err(Diag { code: "E-PROOF", pos, msg: format!("cannot prove {what}"), notes: goal.into_iter().map(|g| format!("needed: {g} >= 0")).collect() }); }
-        if !self.decl.effects.iter().any(|e| e == "trap") {
-            let mut notes: Vec<String> = goal.into_iter().map(|g| format!("needed: {g} >= 0")).collect();
-            notes.extend(self.facts.iter().rev().take(12).map(|f| format!("known: {} >= 0", self.show(f))));
-            notes.push(format!("fix: add a `requires`, `invariant`, range type or `check`; or declare `effects trap` on `{}` to keep a runtime check", self.decl.name));
+    /// Keeps a check for the run, if the function may trap. `goal` is the inequality that was not proved.
+    fn pend(&mut self, what: &str, pos: Pos, goal: Goal) -> R<()> {
+        if self.ghost || !self.decl.effects.iter().any(|e| e == "trap") {
+            let mut notes = self.why(&goal);
+            if !self.ghost { notes.push(format!("fix: add a `requires`, `invariant`, range type or `check`; or declare `effects trap` on `{}` to keep a runtime check", self.decl.name)); }
             return Err(Diag { code: "E-PROOF", pos, msg: format!("cannot prove {what}"), notes });
         }
         self.pending.push((pos, what.to_string()));
@@ -210,7 +299,7 @@ impl<'a> Cx<'a> {
         // Scalars first, so array types can mention any scalar parameter.
         // The caller has proved or checked the contract, including its arithmetic.
         self.trust = true;
-        let vals: Vec<V> = d.params.iter().map(|(n, t)| { let v = self.fresh(match t { Ty::S(s) => s.p, _ => P::Ptr }, n); self.f.params.push(v); v }).collect();
+        let vals: Vec<V> = d.params.iter().map(|(n, t)| { let v = self.fresh(match t { Ty::S(s) => s.p, _ => P::Ptr }, n, "on entry"); self.f.params.push(v); v }).collect();
         for ((n, t), v) in d.params.iter().zip(&vals) { if let Ty::S(s) = t { self.declare(n, Bind::S { v: *v, ty: Sc { p: s.p, lo: None, hi: None }, mutable: false }, d.pos)?; } }
         for ((_, t), v) in d.params.iter().zip(&vals) { if let Ty::S(s) = t { let sc = self.sty(s)?; self.assume_ty(*v, &sc); } }
         for r in &d.requires { self.contract_ok(r)?; self.assume(r, true); }
@@ -256,9 +345,11 @@ impl<'a> Cx<'a> {
     fn math(&self, e: &Expr) -> Option<Poly> {
         Some(match &e.k {
             EK::Int(c) => cst(*c),
+            // A bool is 1 or 0.
+            EK::Bool(b) => cst(*b as i128),
             EK::Var(n) => match self.env.iter().rev().find(|(m, _)| m == n) {
-                Some((_, Bind::S { v, .. })) if self.f.ty[*v as usize].int() => self.p(*v),
-                None => match self.consts.get(n)? { (p, EK::Int(c)) if p.int() => cst(*c), _ => return None },
+                Some((_, Bind::S { v, .. })) if self.f.ty[*v as usize].int() || self.f.ty[*v as usize] == P::Bool => self.p(*v),
+                None => match self.consts.get(n)? { (p, EK::Int(c)) if p.int() => cst(*c), (_, EK::Bool(b)) => cst(*b as i128), _ => return None },
                 _ => return None,
             },
             EK::Neg(a) => lin(&self.math(a)?, -1, &Poly::new(), 0)?,
@@ -276,19 +367,70 @@ impl<'a> Cx<'a> {
             EK::Not(a) => self.assume(a, !truth),
             EK::Bin(LAnd, a, b) if truth => { self.assume(a, true); self.assume(b, true) }
             EK::Bin(LOr, a, b) if !truth => { self.assume(a, false); self.assume(b, false) }
+            EK::Bin(LAnd | LOr, a, b) => {
+                // One side or the other. If either side teaches nothing, neither does the whole.
+                let at = |e: &Expr| format!("the condition at {}:{} is {truth}", e.pos.line, e.pos.col);
+                let x = self.case(at(a), HashMap::new(), |c| c.assume(a, truth));
+                let y = self.case(at(b), HashMap::new(), |c| c.assume(b, truth));
+                if !x.facts.is_empty() && !y.facts.is_empty() { self.either(vec![x, y]); }
+            }
+            EK::Bool(_) | EK::Var(_) => if let Some(p) = self.math(e) { let f = if truth { lin(&p, 1, &cst(1), -1) } else { lin(&p, -1, &cst(1), 0) }; self.fact(f); }
             EK::Bin(op, a, b) => {
                 let (Some(x), Some(y)) = (self.math(a), self.math(b)) else { return };
                 let op = if truth { *op } else { match op { Lt => Ge, Ge => Lt, Gt => Le, Le => Gt, Eq => Ne, Ne => Eq, _ => return } };
-                if op == Ne {
-                    // x != y sharpens a known x <= y into x < y.
-                    for (a, b) in [(&x, &y), (&y, &x)] { if let Some(d) = lin(a, 1, b, -1) { if self.entails(&d).is_some() { let s = lin(&d, 1, &cst(1), -1); self.fact(s); } } }
-                    return;
-                }
+                if op == Ne { return self.differ(&x, &y, e.pos); }
                 let mut ge = |a: &Poly, b: &Poly, s: i128| { let d = lin(a, 1, b, -1).and_then(|d| lin(&d, 1, &cst(1), -s)); self.fact(d) };
                 match op { Lt => ge(&y, &x, 1), Le => ge(&y, &x, 0), Gt => ge(&x, &y, 1), Ge => ge(&x, &y, 0), Eq => { ge(&x, &y, 0); ge(&y, &x, 0) } _ => {} }
             }
             _ => {}
         }
+    }
+    /// `v` keeps the value of the condition `e`, so a later test of `v` tells what `e` would.
+    fn decided(&mut self, v: V, e: &Expr) {
+        if self.f.ty[v as usize] != P::Bool || matches!(e.k, EK::Bool(_) | EK::Var(_)) { return; }
+        let p = self.p(v);
+        let cases: Vec<Case> = [true, false].into_iter().map(|t| {
+            let k = cst(t as i128);
+            let is = if p == atom(v) { HashMap::from([(v, k.clone())]) } else { HashMap::new() };
+            self.case(format!("the condition at {}:{} is {t}", e.pos.line, e.pos.col), is, |c| { let (x, y) = (lin(&p, 1, &k, -1), lin(&k, 1, &p, -1)); c.fact(x); c.fact(y); c.assume(e, t) })
+        }).collect();
+        self.either(cases);
+    }
+    /// Whether `e` is known to be `truth`. Emits nothing and learns nothing.
+    fn holds(&mut self, e: &Expr, truth: bool) -> bool {
+        use BinOp::*;
+        let n = self.facts.len();
+        let r = match &e.k {
+            EK::Not(a) => self.holds(a, !truth),
+            EK::Bin(op @ (LAnd | LOr), a, b) => {
+                if (*op == LAnd) == truth { self.holds(a, truth) && self.holds(b, truth) }
+                else {
+                    // One side must hold when the other does not.
+                    self.assume(a, !truth); let r = self.holds(b, truth); self.facts.truncate(n);
+                    r || { self.assume(b, !truth); self.holds(a, truth) }
+                }
+            }
+            EK::Bin(Lt | Le | Gt | Ge | Eq | Ne, ..) | EK::Bool(_) | EK::Var(_) => {
+                let ge = |a: &Poly, b: &Poly, s: i128| lin(a, 1, b, -1).and_then(|d| lin(&d, 1, &cst(1), -s)).map(Goal::Ge);
+                let goals: Option<Vec<Goal>> = match &e.k {
+                    EK::Bin(op, a, b) => self.math(a).zip(self.math(b)).and_then(|(x, y)| {
+                        let op = if truth { *op } else { match op { Lt => Ge, Ge => Lt, Gt => Le, Le => Gt, Eq => Ne, _ => Eq } };
+                        Some(match op { Lt => vec![ge(&y, &x, 1)?], Le => vec![ge(&y, &x, 0)?], Gt => vec![ge(&x, &y, 1)?], Ge => vec![ge(&x, &y, 0)?], Eq => vec![ge(&x, &y, 0)?, ge(&y, &x, 0)?], _ => vec![Goal::Ne(x, y)] })
+                    }),
+                    _ => self.math(e).and_then(|p| if truth { ge(&p, &cst(1), 0) } else { ge(&cst(0), &p, 0) }).map(|g| vec![g]),
+                };
+                let bad = match &goals {
+                    None => Some(vec![format!("the comparison at {}:{} is not followed: only sums and products of integer variables and constants are. Give any other value a name with `let` first", e.pos.line, e.pos.col)]),
+                    Some(gs) => gs.iter().find(|g| match g { Goal::Ge(g) => self.entails(g).is_none(), Goal::Ne(x, y) => self.distinct(x, y).is_none(), _ => true }).map(|g| if self.explain.is_some() { self.why(g) } else { vec![] }),
+                };
+                let ok = bad.is_none();
+                if let (Some(x), Some(b)) = (&mut self.explain, bad) { *x = b; }
+                ok
+            }
+            _ => false,
+        };
+        self.facts.truncate(n);
+        r
     }
     /// Obligation given as a source expression, in the current environment.
     fn demand(&mut self, e: &Expr, what: &str, pos: Pos) -> R<()> {
@@ -301,8 +443,20 @@ impl<'a> Cx<'a> {
                 return self.require(cc, x, y, what, pos);
             }
         }
+        // Look at it first in a block that nothing reaches. If its own arithmetic needs no check and it
+        // is known to be true, no code is needed.
+        let (cur, dead, nf, np, checked) = (self.cur, self.dead, self.facts.len(), self.pending.len(), self.stats.checked);
+        let tmp = self.block(); self.enter(tmp);
         let v = self.expr(e, Some(P::Bool))?;
-        self.pend(what, pos, None)?;
+        self.cur = cur; self.dead = dead;
+        if self.f.ty[v as usize] != P::Bool { return err("E-TYPE", e.pos, format!("expected a bool, found {}", self.f.ty[v as usize].name())); }
+        if self.pending.len() == np && self.holds(e, true) { self.stats.proved += !self.dead as usize; return Ok(()); }
+        self.facts.truncate(nf); self.pending.truncate(np); self.stats.checked = checked;
+        let v = self.expr(e, Some(P::Bool))?;
+        // The part of the condition that fails, for the message.
+        let mut told = vec![];
+        self.explain = Some(vec![]); self.holds(e, true); if let Some(t) = self.explain.take() { told.extend(t); }
+        self.pend(what, pos, Goal::Said(told))?;
         let t = self.trap(what, pos);
         self.emit(Op::Check(v, t), P::Bool);
         self.assume(e, true);
@@ -333,12 +487,12 @@ impl<'a> Cx<'a> {
     }
     fn cur_vals(&self, vars: &[usize]) -> Vec<V> { vars.iter().map(|&i| match &self.env[i].1 { Bind::S { v, .. } => *v, _ => unreachable!() }).collect() }
     /// Gives each variable a fresh block parameter, knowing only what its type guarantees.
-    fn havoc(&mut self, vars: &[usize]) -> Vec<V> {
+    fn havoc(&mut self, vars: &[usize], origin: &str) -> Vec<V> {
         let mut out = vec![];
         for &i in vars {
             let n = self.env[i].0.clone();
             let Bind::S { ty, .. } = self.env[i].1.clone() else { unreachable!() };
-            let v = self.fresh(ty.p, &n);
+            let v = self.fresh(ty.p, &n, origin);
             self.assume_ty(v, &ty);
             if let Bind::S { v: x, .. } = &mut self.env[i].1 { *x = v; }
             out.push(v);
@@ -357,6 +511,7 @@ impl<'a> Cx<'a> {
                 let v = self.expr(init, sc.as_ref().map(|t| t.p))?;
                 let sc = match sc { Some(sc) => { self.fits(v, &sc, &format!("initial value of `{name}`"), pos)?; sc } None => Sc { p: self.f.ty[v as usize], lo: None, hi: None } };
                 if self.poly[v as usize] == atom(v) { self.names.entry(v).or_insert(name.clone()); }
+                self.decided(v, init);
                 self.declare(name, Bind::S { v, ty: sc, mutable: *mutable }, pos)
             }
             SK::Alloc { name, elem, len } => {
@@ -381,6 +536,7 @@ impl<'a> Cx<'a> {
                 if !mutable { return err("E-MUT", pos, format!("`{n}` is immutable; declare it with `var`")); }
                 let v = self.expr(e, Some(ty.p))?;
                 self.fits(v, &ty, &format!("value assigned to `{n}`"), pos)?;
+                self.decided(v, e);
                 if let Bind::S { v: x, .. } = &mut self.env[i].1 { *x = v; }
                 Ok(())
             }
@@ -394,12 +550,15 @@ impl<'a> Cx<'a> {
             }
             SK::If(c, a, b) => {
                 let (bt, bf) = (self.block(), self.block());
+                let old = self.f.ty.len();
                 let env0 = self.env.clone();
                 let nf = self.facts.len();
                 self.branch(c, bt, bf)?;
-                self.enter(bt); self.assume(c, true); self.scoped(a)?;
+                self.enter(bt); self.assume(c, true); let na = self.facts.len(); self.scoped(a)?;
+                let more = self.facts.len() > na;
                 let (ea, da, ca, fa) = (std::mem::replace(&mut self.env, env0.clone()), self.dead, self.cur, self.facts.split_off(nf));
-                self.enter(bf); self.assume(c, false); self.scoped(b)?;
+                self.enter(bf); self.assume(c, false); let na = self.facts.len(); self.scoped(b)?;
+                let more = more || self.facts.len() > na;
                 match (da, self.dead) {
                     (true, _) => {}
                     (false, true) => { self.env = ea; self.facts.truncate(nf); self.facts.extend(fa); self.enter(ca); }
@@ -407,7 +566,7 @@ impl<'a> Cx<'a> {
                         // Start from what a branch left, not from before the `if`: both may have assigned
                         // the same new value, and then nothing below notices a difference.
                         let eb = std::mem::replace(&mut self.env, ea.clone());
-                        self.facts.truncate(nf);
+                        let fb = self.facts.split_off(nf);
                         let cb = self.cur;
                         let j = self.block();
                         let val = |b: &Bind| if let Bind::S { v, .. } = b { *v } else { 0 };
@@ -415,7 +574,11 @@ impl<'a> Cx<'a> {
                         let (va, vb): (Vec<V>, Vec<V>) = (vars.iter().map(|&i| val(&ea[i].1)).collect(), vars.iter().map(|&i| val(&eb[i].1)).collect());
                         self.enter(ca); self.term(Term::Jmp(j, va.clone()));
                         self.enter(cb); self.term(Term::Jmp(j, vb.clone()));
-                        let ps = self.havoc(&vars);
+                        let at = format!("{}:{}", pos.line, pos.col);
+                        let ps = self.havoc(&vars, &format!("after the `if` at {at}"));
+                        let (ia, ib) = (self.same(&ps, &va), self.same(&ps, &vb));
+                        for ((&p, &x), &y) in ps.iter().zip(&va).zip(&vb) { self.order(p, x, y, &fa, &fb, old); }
+                        if more || !ia.is_empty() { self.either(vec![Case { when: format!("the `if` at {at} is taken"), is: ia, facts: fa }, Case { when: format!("the `if` at {at} is not taken"), is: ib, facts: fb }]); }
                         for ((&p, &x), &y) in ps.iter().zip(&va).zip(&vb) { let h = hull(self.iv(x), self.iv(y)); let i = &mut self.itv[p as usize]; *i = (i.0.max(h.0), i.1.min(h.1)); }
                         self.f.blocks[j].params = ps;
                         self.enter(j);
@@ -425,6 +588,7 @@ impl<'a> Cx<'a> {
             }
             SK::While(c, inv, body) => {
                 let vars = self.loop_vars(body);
+                let (at, turn, done) = loop_text(pos);
                 for e in inv { self.demand(e, "loop invariant on entry", pos)?; }
                 let nf = self.facts.len();
                 self.depth += 1; let (head, cont) = (self.block(), self.block()); self.depth -= 1;
@@ -433,30 +597,32 @@ impl<'a> Cx<'a> {
                 self.branch_args(c, (head, init.clone()), (exit, init))?;
                 self.depth += 1;
                 let env0 = self.env.clone();
-                let ps = self.havoc(&vars); self.f.blocks[head].params = ps; self.enter(head);
+                let ps = self.havoc(&vars, &turn); self.f.blocks[head].params = ps; self.enter(head);
                 for e in inv { self.assume(e, true); }
                 self.assume(c, true);
                 let nb = self.facts.len();
-                self.loops.push(Loop { brk: exit, cont, vars: vars.clone(), env_len: self.env.len(), regions: self.regions.len(), has_break: false, inv: inv.clone(), step: None });
+                self.loops.push(Loop { brk: exit, cont, vars: vars.clone(), env_len: self.env.len(), regions: self.regions.len(), facts: nf, breaks: vec![], inv: inv.clone(), step: None });
                 self.scoped(body)?;
                 if !self.dead { self.go_continue(pos)?; }
                 // Latch: re-test at the bottom, so the loop has one branch per iteration.
                 // `continue` also lands here, so facts learned inside the body do not hold.
                 self.env = env0.clone();
                 self.facts.truncate(nb);
-                let ps = self.havoc(&vars); self.f.blocks[cont].params = ps.clone(); self.enter(cont);
+                let ps = self.havoc(&vars, &format!("after a turn of the loop at {at}")); self.f.blocks[cont].params = ps.clone(); self.enter(cont);
                 for e in inv { self.assume(e, true); }
                 self.branch_args(c, (head, ps.clone()), (exit, ps))?;
                 self.facts.truncate(nf);
                 let l = self.loops.pop().unwrap();
                 self.depth -= 1;
                 self.env = env0;
-                let ps = self.havoc(&vars); self.f.blocks[exit].params = ps; self.enter(exit);
-                if !l.has_break { for e in inv { self.assume(e, true); } self.assume(c, false); }
+                let ps = self.havoc(&vars, &done); self.f.blocks[exit].params = ps.clone(); self.enter(exit);
+                let end = self.case(format!("the condition of the loop at {at} is false"), HashMap::new(), |x| { for e in inv { x.assume(e, true); } x.assume(c, false) });
+                self.leave(vec![end], l.breaks, &ps);
                 Ok(())
             }
             SK::For { var, lo, hi, inv, body } => {
                 let vars = self.loop_vars(body);
+                let (at, turn, done) = loop_text(pos);
                 let (a, b) = self.pair(lo, hi)?;
                 let ty = self.f.ty[a as usize];
                 if !ty.int() { return err("E-TYPE", pos, "loop bounds must be integers"); }
@@ -472,21 +638,21 @@ impl<'a> Cx<'a> {
                 let init = self.cur_vals(&vars);
                 let g = self.emit(Op::Cmp(ucc(CC::Lt, ty == P::U64), a, b), P::Bool);
                 let mut ia = vec![a]; ia.extend(&init);
-                self.term(Term::Br(g, head, ia, exit, init));
+                self.term(Term::Br(g, head, ia, exit, init.clone()));
                 self.depth += 1;
                 let env0 = self.env.clone();
-                let i = self.fresh(ty, var);
-                let mut ps = vec![i]; ps.extend(self.havoc(&vars)); self.f.blocks[head].params = ps; self.enter(head);
+                let i = self.fresh(ty, var, &format!("in the loop at {at}"));
+                let mut ps = vec![i]; ps.extend(self.havoc(&vars, &turn)); self.f.blocks[head].params = ps; self.enter(head);
                 let (x, y) = (self.diff(i, a, false), self.diff(b, i, true)); self.fact(x); self.fact(y);
                 self.itv[i as usize] = (self.iv(a).0, self.iv(b).1 - 1);
                 self.declare(var, bind(i), pos)?;
                 for e in inv { self.assume(e, true); }
-                self.loops.push(Loop { brk: exit, cont, vars: vars.clone(), env_len: n0, regions: self.regions.len(), has_break: false, inv: inv.clone(), step: Some((i, b)) });
+                self.loops.push(Loop { brk: exit, cont, vars: vars.clone(), env_len: n0, regions: self.regions.len(), facts: nf, breaks: vec![], inv: inv.clone(), step: Some((i, b)) });
                 self.scoped(body)?;
                 if !self.dead { self.go_continue(pos)?; }
                 self.facts.truncate(nf);
                 self.env = env0.clone();
-                let ps = self.havoc(&vars); self.f.blocks[cont].params = ps.clone(); self.enter(cont);
+                let ps = self.havoc(&vars, &format!("after a turn of the loop at {at}")); self.f.blocks[cont].params = ps.clone(); self.enter(cont);
                 let one = self.int(1, ty);
                 // i < hi <= max, so i + 1 cannot overflow.
                 let nx = self.emit(Op::Bin(BO::Add, i, one), ty);
@@ -497,13 +663,18 @@ impl<'a> Cx<'a> {
                 self.depth -= 1;
                 self.facts.truncate(nf);
                 self.env = env0;
-                let ps = self.havoc(&vars); self.f.blocks[exit].params = ps; self.enter(exit);
-                // After a complete loop the invariant holds at i = max(lo, hi); usable when lo <= hi is known.
-                if !l.has_break && !inv.is_empty() && self.diff(b, a, false).is_some_and(|g| self.entails(&g).is_some()) {
-                    self.env.push((var.clone(), bind(b)));
-                    for e in inv { self.assume(e, true); }
-                    self.env.pop();
-                }
+                let ps = self.havoc(&vars, &done); self.f.blocks[exit].params = ps.clone(); self.enter(exit);
+                // After a complete loop the invariant holds at i = hi. A loop with no turns changes nothing.
+                let turns = self.diff(b, a, true); let none = self.diff(a, b, false);
+                let whole = !inv.is_empty() && self.diff(b, a, false).is_some_and(|g| self.entails(&g).is_some());
+                let mut ends = vec![self.case(format!("the loop at {at} ends at its upper bound"), HashMap::new(), |x| {
+                    if !whole { x.fact(turns); }
+                    x.env.push((var.clone(), bind(b)));
+                    for e in inv { x.assume(e, true); }
+                    x.env.pop();
+                })];
+                if !whole { let is = self.same(&ps, &init); ends.push(self.case(format!("the loop at {at} has no turns"), is, |x| x.fact(none))); }
+                if !inv.is_empty() || !l.breaks.is_empty() { self.leave(ends, l.breaks, &ps); }
                 Ok(())
             }
             SK::Region(b) => {
@@ -523,11 +694,15 @@ impl<'a> Cx<'a> {
                 self.ret(v, pos)
             }
             SK::Break => {
-                let Some(l) = self.loops.last_mut() else { return err("E-PARSE", pos, "`break` outside a loop") };
-                l.has_break = true;
-                let (b, vars, r) = (l.brk, l.vars.clone(), l.regions);
+                let Some(l) = self.loops.last() else { return err("E-PARSE", pos, "`break` outside a loop") };
+                let (b, vars, r, nf) = (l.brk, l.vars.clone(), l.regions, l.facts);
                 if let Some(&m) = self.regions.get(r) { self.emit(Op::Rt(Rt::Reset, vec![m], 0), P::Bool); }
-                let a = self.cur_vals(&vars); self.term(Term::Jmp(b, a)); Ok(())
+                let a = self.cur_vals(&vars);
+                // The values after the loop do not exist yet: keep those of the variables, in order.
+                let is = a.iter().enumerate().map(|(i, &v)| (i as V, self.p(v))).collect();
+                let c = Case { when: format!("the loop ends by the `break` at {}:{}", pos.line, pos.col), is, facts: self.facts[nf..].to_vec() };
+                self.loops.last_mut().unwrap().breaks.push(c);
+                self.term(Term::Jmp(b, a)); Ok(())
             }
             SK::Continue => {
                 let Some(l) = self.loops.last() else { return err("E-PARSE", pos, "`continue` outside a loop") };
@@ -545,6 +720,14 @@ impl<'a> Cx<'a> {
             SK::Prove(e) => { self.ghost = true; let r = self.demand(e, "`prove` statement", pos); self.ghost = false; r }
             SK::Expr(e) => match &e.k { EK::Call(n, a) => self.call(n, a, None, e.pos).map(|_| ()), _ => err("E-PARSE", pos, "only calls can be used as statements") },
         }
+    }
+    /// After a loop: what is known at each of its ends. `breaks` number the variables by position.
+    fn leave(&mut self, mut ends: Vec<Case>, breaks: Vec<Case>, ps: &[V]) {
+        for b in breaks {
+            let is = b.is.into_iter().map(|(i, p)| (ps[i as usize], p)).filter(|(v, _)| { let t = self.f.ty[*v as usize]; t.int() || t == P::Bool }).collect();
+            ends.push(Case { is, ..b });
+        }
+        if ends.len() > 1 { self.either(ends); } else { for c in ends { self.facts.extend(c.facts); } }
     }
     fn go_continue(&mut self, pos: Pos) -> R<()> {
         let l = self.loops.last().unwrap();
@@ -627,7 +810,7 @@ impl<'a> Cx<'a> {
                 self.int(*c, t)
             }
             EK::Float(x) => { let t = want.filter(|t| t.float()).unwrap_or(P::F64); self.emit(Op::CF(if t == P::F32 { (*x as f32).to_bits() as u64 } else { x.to_bits() }), t) }
-            EK::Bool(b) => { let v = self.emit(Op::CI(*b as i64), P::Bool); v }
+            EK::Bool(b) => self.int(*b as i128, P::Bool),
             EK::Str(_) | EK::Ref(..) | EK::Infer => return err("E-TYPE", pos, "strings, references and `_` are only valid as call arguments"),
             EK::Var(n) => match self.env.iter().rev().find(|(m, _)| m == n) {
                 Some((_, Bind::S { v, .. })) => *v,
@@ -639,12 +822,12 @@ impl<'a> Cx<'a> {
                 if t.float() { let m = self.emit(Op::CF(if t == P::F32 { (-0.0f32).to_bits() as u64 } else { (-0.0f64).to_bits() }), t); return Ok(self.emit(Op::Bin(BO::FSub, m, v), t)); }
                 let z = self.int(0, t); self.arith(BinOp::Sub, z, v, pos)?
             }
-            EK::Not(a) => { let v = self.expr(a, Some(P::Bool))?; if self.f.ty[v as usize] != P::Bool { return err("E-TYPE", pos, "`!` needs a bool"); } let o = self.emit(Op::CI(1), P::Bool); self.emit(Op::Bin(BO::Xor, v, o), P::Bool) }
+            EK::Not(a) => { let v = self.expr(a, Some(P::Bool))?; if self.f.ty[v as usize] != P::Bool { return err("E-TYPE", pos, "`!` needs a bool"); } let o = self.int(1, P::Bool); let r = self.emit(Op::Bin(BO::Xor, v, o), P::Bool); if let Some(p) = lin(&self.p(v), -1, &cst(1), 1) { self.note(r, p, (0, 1)); } r }
             EK::Bin(BinOp::LAnd | BinOp::LOr, ..) => {
                 let (t, f, j) = (self.block(), self.block(), self.block());
                 self.branch(e, t, f)?;
                 for (b, c) in [(t, 1), (f, 0)] { self.enter(b); let v = self.emit(Op::CI(c), P::Bool); self.term(Term::Jmp(j, vec![v])); }
-                let v = self.fresh(P::Bool, "cond"); self.f.blocks[j].params = vec![v]; self.enter(j); v
+                let v = self.fresh(P::Bool, "", &format!("the condition at {}:{}", pos.line, pos.col)); self.f.blocks[j].params = vec![v]; self.enter(j); v
             }
             EK::Bin(op, a, b) => {
                 use BinOp::*;
@@ -656,12 +839,14 @@ impl<'a> Cx<'a> {
                     let cc = match op { Lt => CC::Lt, Le => CC::Le, Gt => CC::Gt, Ge => CC::Ge, Eq => CC::Eq, _ => CC::Ne };
                     return Ok(if t.float() { self.emit(Op::FCmp(cc, x, y), P::Bool) } else { self.emit(Op::Cmp(ucc(cc, t == P::U64), x, y), P::Bool) });
                 }
-                self.arith(*op, x, y, pos)?
+                let v = self.arith(*op, x, y, pos)?;
+                if self.poly[v as usize] == atom(v) { self.origin.insert(v, format!("the result of the operation at {}:{}", pos.line, pos.col)); }
+                v
             }
             EK::Index(n, i) => {
                 let (ptr, i, elem, _) = self.index(n, i, pos)?;
                 let v = self.emit(Op::Load(ptr, i), elem.p);
-                self.names.insert(v, format!("{n}[..]"));
+                self.names.insert(v, format!("{n}[..]")); self.origin.insert(v, format!("the element read at {}:{}", pos.line, pos.col));
                 self.assume_ty(v, &elem);
                 v
             }
@@ -674,7 +859,7 @@ impl<'a> Cx<'a> {
         let v = self.expr(a, None)?;
         let s = self.f.ty[v as usize];
         if t == s { return Ok(v); }
-        if s == P::Bool && t.int() { let r = self.emit(Op::Un(UO::Wrap, v), t); self.itv[r as usize] = (0, 1); return Ok(r); }
+        if s == P::Bool && t.int() { let r = self.emit(Op::Un(UO::Wrap, v), t); let p = self.p(v); self.note(r, p, (0, 1)); return Ok(r); }
         if t.float() {
             if s.float() { return Ok(self.emit(Op::Un(UO::FToF, v), t)); }
             if !s.int() { return err("E-TYPE", pos, "cannot convert to float"); }
@@ -685,7 +870,7 @@ impl<'a> Cx<'a> {
             if wrap { return err("E-TYPE", pos, "a float has no wrapping conversion"); }
             if t == P::U64 { return err("E-TYPE", pos, "convert to i64 first"); }
             // lo - 1 < x < hi + 1 excludes NaN; bounds that a float cannot represent use the next safe value.
-            self.pend("float fits the integer type", pos, None)?;
+            self.pend("float fits the integer type", pos, Goal::Said(vec![]))?;
             let (lo, hi) = t.range();
             let (cl, l, h) = if t == P::I64 { (CC::Ge, -9223372036854775808.0f64, 9223372036854775808.0) } else { (CC::Gt, lo as f64 - 1.0, hi as f64 + 1.0) };
             let w = if s == P::F32 { self.emit(Op::Un(UO::FToF, v), P::F64) } else { v };
@@ -741,7 +926,7 @@ impl<'a> Cx<'a> {
                     });
                     let clamp = (itv.0.max(t.range().0), itv.1.min(t.range().1));
                     let v = if ok || self.dead { self.stats.proved += !self.dead as usize; self.emit(Op::Bin(bo, x, y), t) } else {
-                        let g = m.as_ref().map(|m| if itv.1 > t.range().1 { lin(m, -1, &cst(1), t.range().1) } else { lin(m, 1, &cst(1), -t.range().0) }).flatten().map(|g| self.show(&g));
+                        let g = m.as_ref().map(|m| if itv.1 > t.range().1 { lin(m, -1, &cst(1), t.range().1) } else { lin(m, 1, &cst(1), -t.range().0) }).flatten().map_or(Goal::Said(vec![]), Goal::Ge);
                         let what = format!("{what} does not overflow {}", t.name());
                         self.pend(&what, pos, g)?;
                         let tr = self.trap(&what, pos);
@@ -769,7 +954,7 @@ impl<'a> Cx<'a> {
                     let safe = [self.diff(y, z, true), self.diff(m1, y, true), self.diff(x, mn, true)].into_iter().flatten().any(|g| self.entails(&g).is_some());
                     if !safe && !self.dead && !self.trust {
                         let what = "quotient does not overflow (MIN / -1)";
-                        self.pend(what, pos, None)?;
+                        self.pend(what, pos, Goal::Said(vec![]))?;
                         let (p, q) = (self.emit(Op::Cmp(CC::Ne, x, mn), P::Bool), self.emit(Op::Cmp(CC::Ne, y, m1), P::Bool));
                         let ok = self.emit(Op::Bin(BO::Or, p, q), P::Bool);
                         let tr = self.trap(what, pos); self.emit(Op::Check(ok, tr), P::Bool);
@@ -867,13 +1052,15 @@ impl<'a> Cx<'a> {
         for i in 0..arrs.len() { for j in 0..arrs.len() { if i != j { if let (Some((_, _, _, true, Some(a))), Some((_, _, _, _, Some(b)))) = (&arrs[i], &arrs[j]) { if a == b { return err("E-ALIAS", args[j].pos, format!("`{a}` is passed as `&mut` and used again in the same call")); } } } } }
         // 2. Check the contract in the callee's environment, with our values and our facts.
         let caller = std::mem::take(&mut self.env);
+        self.outer = Some(caller.clone());
         let r = self.contract(d, n, &vals, &arrs, args, pos);
+        self.outer = None;
         let callee_env = std::mem::replace(&mut self.env, caller);
         r?;
         let v = self.emit(Op::Call(id, vals.iter().map(|v| v.unwrap()).collect()), d.ret.as_ref().map_or(P::Bool, |t| t.p));
         // 3. Learn the postcondition.
         let Some(t) = &d.ret else { return Ok(None) };
-        self.names.insert(v, format!("{n}(..)"));
+        self.names.insert(v, format!("{n}(..)")); self.origin.insert(v, format!("the result of the call at {}:{}", pos.line, pos.col));
         let caller = std::mem::replace(&mut self.env, callee_env);
         self.trust = true; let sc = self.sty(t); self.trust = false; let sc = sc?; self.assume_ty(v, &sc);
         self.env.push(("result".into(), Bind::S { v, ty: sc, mutable: false }));
@@ -917,9 +1104,11 @@ impl<'a> Cx<'a> {
                 let ((l1, h1), (l2, h2)) = (self.iv(x), self.iv(y));
                 self.itv[v as usize] = if mn { (l1.min(l2), h1.min(h2)) } else { (l1.max(l2), h1.max(h2)) };
                 for o in [x, y] { let f = if mn { self.diff(o, v, false) } else { self.diff(v, o, false) }; self.fact(f); }
-                // If both sides satisfy a known order against the other, the result inherits it.
-                let z = self.int(0, t);
-                if mn && [x, y].iter().all(|&o| self.diff(o, z, false).is_some_and(|g| self.entails(&g).is_some())) { let i = &mut self.itv[v as usize]; i.0 = i.0.max(0); }
+                let at = format!("`{n}` at {}:{} gives its", pos.line, pos.col);
+                self.origin.insert(v, format!("the result of `{n}` at {}:{}", pos.line, pos.col));
+                // The result is one of the two. Their order is already in the facts above.
+                let cases = [(x, "first"), (y, "second")].map(|(o, w)| Case { when: format!("{at} {w} value"), is: HashMap::from([(v, self.p(o))]), facts: vec![] });
+                self.either(cases.into());
                 v
             }
             "select" => {
@@ -927,7 +1116,12 @@ impl<'a> Cx<'a> {
                 if self.f.ty[c as usize] != P::Bool { return err("E-TYPE", pos, "`select` needs a bool condition"); }
                 let t = self.f.ty[x as usize];
                 if t.float() { return err("E-TODO", pos, "`select` on floats is not implemented yet; use `if`"); }
-                let v = self.emit(Op::Sel(c, x, y), t); self.itv[v as usize] = hull(self.iv(x), self.iv(y)); v
+                let v = self.emit(Op::Sel(c, x, y), t); self.itv[v as usize] = hull(self.iv(x), self.iv(y));
+                self.origin.insert(v, format!("the result of `select` at {}:{}", pos.line, pos.col));
+                let cases = [(x, true), (y, false)].map(|(o, truth)| { let is = self.same(&[v], &[o]); self.case(format!("the condition of `select` at {}:{} is {truth}", pos.line, pos.col), is, |cx| cx.assume(&a[0], truth)) });
+                let n = self.f.ty.len(); self.order(v, x, y, &cases[0].facts, &cases[1].facts, n);
+                self.either(cases.into());
+                v
             }
             "clock_ns" => { argc(0)?; self.need_effect("io", n, pos)?; let v = self.emit(Op::Rt(Rt::Clock, vec![], 0), P::I64); self.itv[v as usize].0 = 0; v }
             _ => {
@@ -950,6 +1144,11 @@ impl<'a> Cx<'a> {
             }
         })
     }
+}
+/// How messages name a loop, a value at the start of a turn, and a value after the loop.
+fn loop_text(pos: Pos) -> (String, String, String) {
+    let at = format!("{}:{}", pos.line, pos.col);
+    (at.clone(), format!("at the start of a turn of the loop at {at}"), format!("after the loop at {at}"))
 }
 fn ucc(c: CC, u: bool) -> CC { if !u { return c; } match c { CC::Lt => CC::B, CC::Le => CC::Be, CC::Gt => CC::A, CC::Ge => CC::Ae, c => c } }
 fn wrapc(c: i128, t: P) -> i128 { let b = t.size() * 8; let m = c & ((1i128 << b) - 1); if t.signed() && m >> (b - 1) & 1 == 1 { m - (1i128 << b) } else { m } }
