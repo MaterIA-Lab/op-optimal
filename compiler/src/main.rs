@@ -13,7 +13,8 @@ const HELP: &str = "optimal: compiler for the Optimal language (stage 0)
 
   --no-vec   disable the loop vectoriser (for measurements and for finding compiler bugs)
   --stress-alloc=N   place values in registers and memory at random, from seed N (for finding compiler bugs)
-  --all-branches     compute both sides of every `if` in a loop where that is safe, even if it is slower (for finding compiler bugs)
+  --all-branches     compute both sides of every `if` in a loop where that is safe, and jump over work that no element of a
+                     vector needs, even if it is slower (for finding compiler bugs)
 ";
 fn js(s: &str) -> String { let mut o = String::from("\""); for c in s.chars() { match c { '"' => o += "\\\"", '\\' => o += "\\\\", '\n' => o += "\\n", c if (c as u32) < 32 => o += &format!("\\u{:04x}", c as u32), c => o.push(c) } } o + "\"" }
 

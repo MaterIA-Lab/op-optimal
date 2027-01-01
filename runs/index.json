@@ -638,7 +638,7 @@
       "id": "2027-01-01-skip-empty-vectors",
       "path": "runs/2027-01-01-skip-empty-vectors/",
       "title": "Skipping the groups that need no work",
-      "date": "2027-01-01 23:59",
+      "date": "2027-01-01 22:52",
       "verdict": "promising",
       "milestone": 1,
       "summary": "A loop that does a lot of work behind an if used to handle its elements one by one. Now it asks once for each group of 4 to 32 elements whether any of them needs the work, and skips the group if not. On data that the processor has not seen before, 25 such loops run 1.2 to 29 times as fast as before, whatever share of the elements needs the work. If the same small array is processed again and again, two of them can take up to 1.4 times as long, and with one element in every four needing the work, up to twice as long.",

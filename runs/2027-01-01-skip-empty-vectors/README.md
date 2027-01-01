@@ -1,6 +1,6 @@
 ---
 title: Skipping the groups that need no work
-date: 2027-01-01 23:59
+date: 2027-01-01 22:52
 verdict: promising
 milestone: 1
 summary: A loop that does a lot of work behind an if used to handle its elements one by one. Now it asks once for each group of 4 to 32 elements whether any of them needs the work, and skips the group if not. On data that the processor has not seen before, 25 such loops run 1.2 to 29 times as fast as before, whatever share of the elements needs the work. If the same small array is processed again and again, two of them can take up to 1.4 times as long, and with one element in every four needing the work, up to twice as long.
@@ -89,14 +89,20 @@ worse than it says, so its gains over the branches are probably larger; not meas
 
 ## Attempts to break it
 
-- `fuzz.py`: 12,000 programs on two states of the change, two mismatches, both fixed: a partial maximum that no
-  vector joined gave its starting value, and the compiler stopped on a loop whose conditions are never needed. @@FUZZ@@
-- `branchy` loops alone found that the compiler could take for ever: following both sides of every choice doubled the time with
+- `fuzz.py`: the first 6,000 programs gave two mismatches: a partial maximum that no vector joined gave its starting
+  value, and the compiler stopped on a loop in which nothing is needed. Both are fixed. 12,000 programs since then, 6,000 of
+  them with the final version: none.
+- `prove_fuzz.py`: 92,300 false statements, none accepted.
+- 1,000 programs of eight `branchy` loops each, and 300 of eight reductions, with the final version: no mismatch. An
+  earlier version of these found that the compiler could take for ever: following both sides of every choice doubled the time with
   each condition. [`skip_many_conditions.opt`](../../tests/run/skip_many_conditions.opt) did not build in 70 s and now takes 0.03 s.
-- Every program is built a second time with every possible jump, whatever it costs. In a sample of 480 such loops, 222 jumps.
+- Every program is built a second time with every possible jump, whatever it costs. A sample of 480 `branchy` loops then
+  had 222 jumps.
 - [`skip_empty_vectors.opt`](../../tests/run/skip_empty_vectors.opt): one case for each thing that can go wrong, with 24
   random register placements.
-- @@MUTANTS@@
+- Faults in `mutants.py`: all 15 new ones and the 56 of the vectoriser, the branches and the masks are caught, by the directed
+  tests alone. Three of the new ones were missed at first and needed new tests. Four more were dropped: three only make
+  code slower, and one cannot be reached.
 
 ## Cost
 
