@@ -33,3 +33,7 @@ results:
     value: 1.065x
     baseline: fastest of gcc 13.3 -O3, clang 18.1 -O3, rustc 1.100 opt-level 3, all x86-64-v3
     link: runs/2026-12-31-carried-values/README.md
+  - metric: the same programs, byte for byte, on a second shared host (cloud-xeon-2.3-2c); every kernel at 0.95x or more, not confirmed on a dedicated machine
+    value: 1.069x
+    baseline: fastest of gcc 13.3 -O3, clang 18.1 -O3, rustc 1.100 opt-level 3, all x86-64-v3
+    link: runs/2027-01-01-reductions/README.md

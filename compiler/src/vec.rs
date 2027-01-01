@@ -168,8 +168,11 @@ struct Reduction {
     path: Vec<V>,
 }
 #[derive(Clone, Copy, PartialEq)]
-enum Join { Op(BO), /// The smaller (`Lt`, `B`) or larger (`Gt`, `A`) value, by this comparison.
-    Best(CC) }
+enum Join {
+    Op(BO),
+    /// The smaller (`Lt`, `B`) or larger (`Gt`, `A`) value, by this comparison.
+    Best(CC),
+}
 
 /// Recognises the loop parameter `param`, which the next turn receives as `next`.
 fn reduction(f: &Func, bl: &Block, inside: &HashSet<V>, param: V, next: V) -> Option<Reduction> {
