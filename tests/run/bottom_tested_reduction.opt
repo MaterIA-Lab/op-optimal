@@ -1,0 +1,30 @@
+//! out: 7 1 0 7 2 0 7 3 0 
+// The inner loop tests at the bottom, so it runs once even when its limit is 0. The test at the end
+// of the outer loop compares the same start with the limit of the turn before, which says nothing
+// about the next limit.
+fn main() -> i32 effects io, alloc {
+    region {
+        let limits = alloc [i64{0..41}; 6];
+        let a = alloc [i32; 64];
+        for z in 0..64 { a[z] = 0; }
+        a[0] = 7; a[39] = 1;
+        for z in 0..3 { limits[z * 2] = 1 + z; limits[z * 2 + 1] = 0; }
+        var k: i64{0..6} = 0;
+        var turns: i64 = 0;
+        while true {
+            let limit = limits[k];
+            var s: i32 = 0;
+            var i: i64 = 0;
+            while true invariant 0 <= i && i <= 39 {
+                s = s +% a[i];
+                i = i + 1;
+                if !(i < limit) { break; }
+            }
+            if 0 < limit { print_i64(i64(s)); print(_, " "); print_i64(i); print(_, " "); } else { turns = turns +% i64(s); if s != 7 { print(_, "wrong "); } else { print(_, "0 "); } }
+            if k >= 5 { break; }
+            k = k + 1;
+        }
+        newline();
+    }
+    return 0;
+}

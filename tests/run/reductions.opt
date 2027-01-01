@@ -1,0 +1,197 @@
+//! out: 11285890904182273968
+//! stress: 12
+// Sums, products, extremes and bit combinations over every element type, for every length up to 150,
+// with ordinary data and with nothing but the smallest and largest values. The expected number comes
+// from a compiler that does these loops one element at a time.
+fn wide_i8(n: i64, a: &[i8; n], b: &[i8; n]) -> i64 { var s: i64 = 3; for i in 0..n { s = s +% i64(a[i]); } return s; }
+fn same_i8(n: i64, a: &[i8; n], b: &[i8; n]) -> i8 { var s: i8 = 3; for i in 0..n { s = s -% a[i] +% b[i]; } return s; }
+fn dot_i8(n: i64, a: &[i8; n], b: &[i8; n]) -> i64 { var s: i64 = 3; for i in 0..n { s = s +% i64(a[i]) *% i64(b[i]); } return s; }
+fn dot32_i8(n: i64, a: &[i8; n], b: &[i8; n]) -> i32 { var s: i32 = 3; for i in 0..n { s = s +% i32(a[i]) *% i32(b[i]); } return s; }
+fn most_i8(n: i64, a: &[i8; n], b: &[i8; n]) -> i8 { var s: i8 = -128; for i in 0..n { s = max(s, a[i]); } return s; }
+fn least_i8(n: i64, a: &[i8; n], b: &[i8; n]) -> i8 { var s: i8 = 127; for i in 0..n { s = min(b[i], s); } return s; }
+fn bits_i8(n: i64, a: &[i8; n], b: &[i8; n]) -> i64 { var s: i64 = 9; for i in 0..n { s = s ^ i64(a[i]); } return s; }
+fn all_i8(n: i64, a: &[i8; n], b: &[i8; n]) -> i64 { var s: i64 = -1; for i in 0..n { s = s & i64(a[i]); } return s; }
+fn count_i8(n: i64, a: &[i8; n], b: &[i8; n]) -> i64 { var s: i64 = 0; for i in 0..n { s = s +% select(a[i] >= b[i], 1, 0); } return s; }
+fn wide_i16(n: i64, a: &[i16; n], b: &[i16; n]) -> i64 { var s: i64 = 3; for i in 0..n { s = s +% i64(a[i]); } return s; }
+fn same_i16(n: i64, a: &[i16; n], b: &[i16; n]) -> i16 { var s: i16 = 3; for i in 0..n { s = s -% a[i] +% b[i]; } return s; }
+fn dot_i16(n: i64, a: &[i16; n], b: &[i16; n]) -> i64 { var s: i64 = 3; for i in 0..n { s = s +% i64(a[i]) *% i64(b[i]); } return s; }
+fn dot32_i16(n: i64, a: &[i16; n], b: &[i16; n]) -> i32 { var s: i32 = 3; for i in 0..n { s = s +% i32(a[i]) *% i32(b[i]); } return s; }
+fn most_i16(n: i64, a: &[i16; n], b: &[i16; n]) -> i16 { var s: i16 = -32768; for i in 0..n { s = max(s, a[i]); } return s; }
+fn least_i16(n: i64, a: &[i16; n], b: &[i16; n]) -> i16 { var s: i16 = 32767; for i in 0..n { s = min(b[i], s); } return s; }
+fn bits_i16(n: i64, a: &[i16; n], b: &[i16; n]) -> i64 { var s: i64 = 9; for i in 0..n { s = s ^ i64(a[i]); } return s; }
+fn all_i16(n: i64, a: &[i16; n], b: &[i16; n]) -> i64 { var s: i64 = -1; for i in 0..n { s = s & i64(a[i]); } return s; }
+fn count_i16(n: i64, a: &[i16; n], b: &[i16; n]) -> i64 { var s: i64 = 0; for i in 0..n { s = s +% select(a[i] >= b[i], 1, 0); } return s; }
+fn wide_i32(n: i64, a: &[i32; n], b: &[i32; n]) -> i64 { var s: i64 = 3; for i in 0..n { s = s +% i64(a[i]); } return s; }
+fn same_i32(n: i64, a: &[i32; n], b: &[i32; n]) -> i32 { var s: i32 = 3; for i in 0..n { s = s -% a[i] +% b[i]; } return s; }
+fn dot_i32(n: i64, a: &[i32; n], b: &[i32; n]) -> i64 { var s: i64 = 3; for i in 0..n { s = s +% i64(a[i]) *% i64(b[i]); } return s; }
+fn most_i32(n: i64, a: &[i32; n], b: &[i32; n]) -> i32 { var s: i32 = -2147483648; for i in 0..n { s = max(s, a[i]); } return s; }
+fn least_i32(n: i64, a: &[i32; n], b: &[i32; n]) -> i32 { var s: i32 = 2147483647; for i in 0..n { s = min(b[i], s); } return s; }
+fn bits_i32(n: i64, a: &[i32; n], b: &[i32; n]) -> i64 { var s: i64 = 9; for i in 0..n { s = s ^ i64(a[i]); } return s; }
+fn all_i32(n: i64, a: &[i32; n], b: &[i32; n]) -> i64 { var s: i64 = -1; for i in 0..n { s = s & i64(a[i]); } return s; }
+fn count_i32(n: i64, a: &[i32; n], b: &[i32; n]) -> i64 { var s: i64 = 0; for i in 0..n { s = s +% select(a[i] >= b[i], 1, 0); } return s; }
+fn wide_i64(n: i64, a: &[i64; n], b: &[i64; n]) -> i64 { var s: i64 = 3; for i in 0..n { s = s +% a[i]; } return s; }
+fn same_i64(n: i64, a: &[i64; n], b: &[i64; n]) -> i64 { var s: i64 = 3; for i in 0..n { s = s -% a[i] +% b[i]; } return s; }
+fn most_i64(n: i64, a: &[i64; n], b: &[i64; n]) -> i64 { var s: i64 = -9223372036854775808; for i in 0..n { s = max(s, a[i]); } return s; }
+fn least_i64(n: i64, a: &[i64; n], b: &[i64; n]) -> i64 { var s: i64 = 9223372036854775807; for i in 0..n { s = min(b[i], s); } return s; }
+fn bits_i64(n: i64, a: &[i64; n], b: &[i64; n]) -> i64 { var s: i64 = 9; for i in 0..n { s = s ^ a[i]; } return s; }
+fn all_i64(n: i64, a: &[i64; n], b: &[i64; n]) -> i64 { var s: i64 = -1; for i in 0..n { s = s & a[i]; } return s; }
+fn count_i64(n: i64, a: &[i64; n], b: &[i64; n]) -> i64 { var s: i64 = 0; for i in 0..n { s = s +% select(a[i] >= b[i], 1, 0); } return s; }
+fn wide_u8(n: i64, a: &[u8; n], b: &[u8; n]) -> u64 { var s: u64 = 3; for i in 0..n { s = s +% u64(a[i]); } return s; }
+fn same_u8(n: i64, a: &[u8; n], b: &[u8; n]) -> u8 { var s: u8 = 3; for i in 0..n { s = s -% a[i] +% b[i]; } return s; }
+fn dot_u8(n: i64, a: &[u8; n], b: &[u8; n]) -> u64 { var s: u64 = 3; for i in 0..n { s = s +% u64(a[i]) *% u64(b[i]); } return s; }
+fn dot32_u8(n: i64, a: &[u8; n], b: &[u8; n]) -> i32 { var s: i32 = 3; for i in 0..n { s = s +% i32(a[i]) *% i32(b[i]); } return s; }
+fn most_u8(n: i64, a: &[u8; n], b: &[u8; n]) -> u8 { var s: u8 = 0; for i in 0..n { s = max(s, a[i]); } return s; }
+fn least_u8(n: i64, a: &[u8; n], b: &[u8; n]) -> u8 { var s: u8 = 255; for i in 0..n { s = min(b[i], s); } return s; }
+fn bits_u8(n: i64, a: &[u8; n], b: &[u8; n]) -> u64 { var s: u64 = 9; for i in 0..n { s = s ^ u64(a[i]); } return s; }
+fn all_u8(n: i64, a: &[u8; n], b: &[u8; n]) -> u64 { var s: u64 = 18446744073709551615; for i in 0..n { s = s & u64(a[i]); } return s; }
+fn count_u8(n: i64, a: &[u8; n], b: &[u8; n]) -> i64 { var s: i64 = 0; for i in 0..n { s = s +% select(a[i] >= b[i], 1, 0); } return s; }
+fn wide_u16(n: i64, a: &[u16; n], b: &[u16; n]) -> u64 { var s: u64 = 3; for i in 0..n { s = s +% u64(a[i]); } return s; }
+fn same_u16(n: i64, a: &[u16; n], b: &[u16; n]) -> u16 { var s: u16 = 3; for i in 0..n { s = s -% a[i] +% b[i]; } return s; }
+fn dot_u16(n: i64, a: &[u16; n], b: &[u16; n]) -> u64 { var s: u64 = 3; for i in 0..n { s = s +% u64(a[i]) *% u64(b[i]); } return s; }
+fn dot32_u16(n: i64, a: &[u16; n], b: &[u16; n]) -> u32 { var s: u32 = 3; for i in 0..n { s = s +% u32(a[i]) *% u32(b[i]); } return s; }
+fn most_u16(n: i64, a: &[u16; n], b: &[u16; n]) -> u16 { var s: u16 = 0; for i in 0..n { s = max(s, a[i]); } return s; }
+fn least_u16(n: i64, a: &[u16; n], b: &[u16; n]) -> u16 { var s: u16 = 65535; for i in 0..n { s = min(b[i], s); } return s; }
+fn bits_u16(n: i64, a: &[u16; n], b: &[u16; n]) -> u64 { var s: u64 = 9; for i in 0..n { s = s ^ u64(a[i]); } return s; }
+fn all_u16(n: i64, a: &[u16; n], b: &[u16; n]) -> u64 { var s: u64 = 18446744073709551615; for i in 0..n { s = s & u64(a[i]); } return s; }
+fn count_u16(n: i64, a: &[u16; n], b: &[u16; n]) -> i64 { var s: i64 = 0; for i in 0..n { s = s +% select(a[i] >= b[i], 1, 0); } return s; }
+fn wide_u32(n: i64, a: &[u32; n], b: &[u32; n]) -> u64 { var s: u64 = 3; for i in 0..n { s = s +% u64(a[i]); } return s; }
+fn same_u32(n: i64, a: &[u32; n], b: &[u32; n]) -> u32 { var s: u32 = 3; for i in 0..n { s = s -% a[i] +% b[i]; } return s; }
+fn dot_u32(n: i64, a: &[u32; n], b: &[u32; n]) -> u64 { var s: u64 = 3; for i in 0..n { s = s +% u64(a[i]) *% u64(b[i]); } return s; }
+fn most_u32(n: i64, a: &[u32; n], b: &[u32; n]) -> u32 { var s: u32 = 0; for i in 0..n { s = max(s, a[i]); } return s; }
+fn least_u32(n: i64, a: &[u32; n], b: &[u32; n]) -> u32 { var s: u32 = 4294967295; for i in 0..n { s = min(b[i], s); } return s; }
+fn bits_u32(n: i64, a: &[u32; n], b: &[u32; n]) -> u64 { var s: u64 = 9; for i in 0..n { s = s ^ u64(a[i]); } return s; }
+fn all_u32(n: i64, a: &[u32; n], b: &[u32; n]) -> u64 { var s: u64 = 18446744073709551615; for i in 0..n { s = s & u64(a[i]); } return s; }
+fn count_u32(n: i64, a: &[u32; n], b: &[u32; n]) -> i64 { var s: i64 = 0; for i in 0..n { s = s +% select(a[i] >= b[i], 1, 0); } return s; }
+fn wide_u64(n: i64, a: &[u64; n], b: &[u64; n]) -> u64 { var s: u64 = 3; for i in 0..n { s = s +% a[i]; } return s; }
+fn same_u64(n: i64, a: &[u64; n], b: &[u64; n]) -> u64 { var s: u64 = 3; for i in 0..n { s = s -% a[i] +% b[i]; } return s; }
+fn most_u64(n: i64, a: &[u64; n], b: &[u64; n]) -> u64 { var s: u64 = 0; for i in 0..n { s = max(s, a[i]); } return s; }
+fn least_u64(n: i64, a: &[u64; n], b: &[u64; n]) -> u64 { var s: u64 = 18446744073709551615; for i in 0..n { s = min(b[i], s); } return s; }
+fn bits_u64(n: i64, a: &[u64; n], b: &[u64; n]) -> u64 { var s: u64 = 9; for i in 0..n { s = s ^ a[i]; } return s; }
+fn all_u64(n: i64, a: &[u64; n], b: &[u64; n]) -> u64 { var s: u64 = 18446744073709551615; for i in 0..n { s = s & a[i]; } return s; }
+fn count_u64(n: i64, a: &[u64; n], b: &[u64; n]) -> i64 { var s: i64 = 0; for i in 0..n { s = s +% select(a[i] >= b[i], 1, 0); } return s; }
+fn product(n: i64, a: &[i32; n], b: &[i32; n]) -> i32 { var s: i32 = 3; for i in 0..n { s = s *% a[i]; } return s; }
+fn big(n: i64, a: &[u32; n], b: &[u32; n]) -> u64 { var s: u64 = 18446744073709551613; for i in 0..n { s = max(s, u64(a[i])); } return s; }
+fn hash(h: u64, x: u64) -> u64 { return (h ^ x) *% 1099511628211 +% 7; }
+fn main() -> i32 effects io, alloc {
+    var h: u64 = 1;
+    for n in 0..150 {
+        region {
+            let a = alloc [i8; n]; let b = alloc [i8; n];
+            for k in 0..4 {
+                for z in 0..n { a[z] = i8%(z *% 2654435761 >> 5); b[z] = i8%(z *% 40503661 >> 3); if k == 1 { a[z] = -128; b[z] = -128; } if k == 2 { a[z] = 127; b[z] = 127; } if k == 3 { a[z] = -128; b[z] = 127; } }
+                h = hash(h, u64%(wide_i8(_, &a, &b)));
+                h = hash(h, u64%(same_i8(_, &a, &b)));
+                h = hash(h, u64%(dot_i8(_, &a, &b)));
+                h = hash(h, u64%(dot32_i8(_, &a, &b)));
+                h = hash(h, u64%(most_i8(_, &a, &b)));
+                h = hash(h, u64%(least_i8(_, &a, &b)));
+                h = hash(h, u64%(bits_i8(_, &a, &b)));
+                h = hash(h, u64%(all_i8(_, &a, &b)));
+                h = hash(h, u64%(count_i8(_, &a, &b)));
+            }
+        }
+        region {
+            let a = alloc [i16; n]; let b = alloc [i16; n];
+            for k in 0..4 {
+                for z in 0..n { a[z] = i16%(z *% 2654435761 >> 5); b[z] = i16%(z *% 40503661 >> 3); if k == 1 { a[z] = -32768; b[z] = -32768; } if k == 2 { a[z] = 32767; b[z] = 32767; } if k == 3 { a[z] = -32768; b[z] = 32767; } }
+                h = hash(h, u64%(wide_i16(_, &a, &b)));
+                h = hash(h, u64%(same_i16(_, &a, &b)));
+                h = hash(h, u64%(dot_i16(_, &a, &b)));
+                h = hash(h, u64%(dot32_i16(_, &a, &b)));
+                h = hash(h, u64%(most_i16(_, &a, &b)));
+                h = hash(h, u64%(least_i16(_, &a, &b)));
+                h = hash(h, u64%(bits_i16(_, &a, &b)));
+                h = hash(h, u64%(all_i16(_, &a, &b)));
+                h = hash(h, u64%(count_i16(_, &a, &b)));
+            }
+        }
+        region {
+            let a = alloc [i32; n]; let b = alloc [i32; n];
+            for k in 0..4 {
+                for z in 0..n { a[z] = i32%(z *% 2654435761 >> 5); b[z] = i32%(z *% 40503661 >> 3); if k == 1 { a[z] = -2147483648; b[z] = -2147483648; } if k == 2 { a[z] = 2147483647; b[z] = 2147483647; } if k == 3 { a[z] = -2147483648; b[z] = 2147483647; } }
+                h = hash(h, u64%(wide_i32(_, &a, &b)));
+                h = hash(h, u64%(same_i32(_, &a, &b)));
+                h = hash(h, u64%(dot_i32(_, &a, &b)));
+                h = hash(h, u64%(most_i32(_, &a, &b)));
+                h = hash(h, u64%(least_i32(_, &a, &b)));
+                h = hash(h, u64%(bits_i32(_, &a, &b)));
+                h = hash(h, u64%(all_i32(_, &a, &b)));
+                h = hash(h, u64%(count_i32(_, &a, &b)));
+                h = hash(h, u64%(product(_, &a, &b)));
+            }
+        }
+        region {
+            let a = alloc [i64; n]; let b = alloc [i64; n];
+            for k in 0..4 {
+                for z in 0..n { a[z] = i64%(z *% 2654435761 >> 5); b[z] = i64%(z *% 40503661 >> 3); if k == 1 { a[z] = -9223372036854775808; b[z] = -9223372036854775808; } if k == 2 { a[z] = 9223372036854775807; b[z] = 9223372036854775807; } if k == 3 { a[z] = -9223372036854775808; b[z] = 9223372036854775807; } }
+                h = hash(h, u64%(wide_i64(_, &a, &b)));
+                h = hash(h, u64%(same_i64(_, &a, &b)));
+                h = hash(h, u64%(most_i64(_, &a, &b)));
+                h = hash(h, u64%(least_i64(_, &a, &b)));
+                h = hash(h, u64%(bits_i64(_, &a, &b)));
+                h = hash(h, u64%(all_i64(_, &a, &b)));
+                h = hash(h, u64%(count_i64(_, &a, &b)));
+            }
+        }
+        region {
+            let a = alloc [u8; n]; let b = alloc [u8; n];
+            for k in 0..4 {
+                for z in 0..n { a[z] = u8%(z *% 2654435761 >> 5); b[z] = u8%(z *% 40503661 >> 3); if k == 1 { a[z] = 0; b[z] = 0; } if k == 2 { a[z] = 255; b[z] = 255; } if k == 3 { a[z] = 0; b[z] = 255; } }
+                h = hash(h, u64%(wide_u8(_, &a, &b)));
+                h = hash(h, u64%(same_u8(_, &a, &b)));
+                h = hash(h, u64%(dot_u8(_, &a, &b)));
+                h = hash(h, u64%(dot32_u8(_, &a, &b)));
+                h = hash(h, u64%(most_u8(_, &a, &b)));
+                h = hash(h, u64%(least_u8(_, &a, &b)));
+                h = hash(h, u64%(bits_u8(_, &a, &b)));
+                h = hash(h, u64%(all_u8(_, &a, &b)));
+                h = hash(h, u64%(count_u8(_, &a, &b)));
+            }
+        }
+        region {
+            let a = alloc [u16; n]; let b = alloc [u16; n];
+            for k in 0..4 {
+                for z in 0..n { a[z] = u16%(z *% 2654435761 >> 5); b[z] = u16%(z *% 40503661 >> 3); if k == 1 { a[z] = 0; b[z] = 0; } if k == 2 { a[z] = 65535; b[z] = 65535; } if k == 3 { a[z] = 0; b[z] = 65535; } }
+                h = hash(h, u64%(wide_u16(_, &a, &b)));
+                h = hash(h, u64%(same_u16(_, &a, &b)));
+                h = hash(h, u64%(dot_u16(_, &a, &b)));
+                h = hash(h, u64%(dot32_u16(_, &a, &b)));
+                h = hash(h, u64%(most_u16(_, &a, &b)));
+                h = hash(h, u64%(least_u16(_, &a, &b)));
+                h = hash(h, u64%(bits_u16(_, &a, &b)));
+                h = hash(h, u64%(all_u16(_, &a, &b)));
+                h = hash(h, u64%(count_u16(_, &a, &b)));
+            }
+        }
+        region {
+            let a = alloc [u32; n]; let b = alloc [u32; n];
+            for k in 0..4 {
+                for z in 0..n { a[z] = u32%(z *% 2654435761 >> 5); b[z] = u32%(z *% 40503661 >> 3); if k == 1 { a[z] = 0; b[z] = 0; } if k == 2 { a[z] = 4294967295; b[z] = 4294967295; } if k == 3 { a[z] = 0; b[z] = 4294967295; } }
+                h = hash(h, u64%(wide_u32(_, &a, &b)));
+                h = hash(h, u64%(same_u32(_, &a, &b)));
+                h = hash(h, u64%(dot_u32(_, &a, &b)));
+                h = hash(h, u64%(most_u32(_, &a, &b)));
+                h = hash(h, u64%(least_u32(_, &a, &b)));
+                h = hash(h, u64%(bits_u32(_, &a, &b)));
+                h = hash(h, u64%(all_u32(_, &a, &b)));
+                h = hash(h, u64%(count_u32(_, &a, &b)));
+                h = hash(h, u64%(big(_, &a, &b)));
+            }
+        }
+        region {
+            let a = alloc [u64; n]; let b = alloc [u64; n];
+            for k in 0..4 {
+                for z in 0..n { a[z] = u64%(z *% 2654435761 >> 5); b[z] = u64%(z *% 40503661 >> 3); if k == 1 { a[z] = 0; b[z] = 0; } if k == 2 { a[z] = 18446744073709551615; b[z] = 18446744073709551615; } if k == 3 { a[z] = 0; b[z] = 18446744073709551615; } }
+                h = hash(h, u64%(wide_u64(_, &a, &b)));
+                h = hash(h, u64%(same_u64(_, &a, &b)));
+                h = hash(h, u64%(most_u64(_, &a, &b)));
+                h = hash(h, u64%(least_u64(_, &a, &b)));
+                h = hash(h, u64%(bits_u64(_, &a, &b)));
+                h = hash(h, u64%(all_u64(_, &a, &b)));
+                h = hash(h, u64%(count_u64(_, &a, &b)));
+            }
+        }
+    }
+    print_u64(h); newline();
+    return 0;
+}

@@ -1,0 +1,6 @@
+//! error: E-TYPE
+//! says: lets the compiler choose the order of float operations, and these are i32; write `+` (exact) or `+%` (wrapping)
+fn main() -> i32 {
+    let a: i32 = 1;
+    return a +~ a;
+}

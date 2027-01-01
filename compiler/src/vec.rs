@@ -12,7 +12,7 @@
 //! the whole value, so their operands must be proved to fit the lane (`range`, below). Lanes of 8
 //! and 16 bits rely only on ranges rebuilt here. See notes/design/narrow-lanes.md.
 use crate::ir::*;
-use crate::opt::{loops, root};
+use crate::opt::{loops, preds, root, rpo};
 use std::collections::{HashMap, HashSet};
 
 /// Returns the loops that are left with what the vector loops do not do.
@@ -20,12 +20,32 @@ pub fn run(f: &mut Func) -> Vec<B> {
     let mut rest = vec![];
     for (h, body) in loops(f) {
         if body.len() != 1 { continue; }
-        let Some(lane) = try_loop(f, h, 1) else { continue };
+        let Some((lane, guard)) = try_loop(f, h, 1) else { continue };
         rest.push(h);
         // Narrow lanes leave up to 31 iterations over, so what is left is vectorised again.
-        if lane < 4 { try_loop(f, h, 4); }
+        if lane < 4 { if let Some((again, _)) = try_loop(f, h, 4) { shortcut(f, guard, h, 32 / again); } }
     }
     rest
+}
+
+/// Loops too short for both vector loops go straight to the scalar loop `h` after one test, in front
+/// of `guard`, instead of failing one test for each.
+fn shortcut(f: &mut Func, guard: B, h: B, least: i64) {
+    let mut first = f.blocks[guard].clone();
+    let n = f.blocks.len();
+    for (b, o) in f.blocks.iter_mut().enumerate() { if b != guard { match &mut o.term { Term::Jmp(t, _) => if *t == guard { *t = n }, Term::Br(_, t, _, e, _) => { if *t == guard { *t = n } if *e == guard { *e = n } } _ => {} } } }
+    // The same test as the guard's, whose first instruction is the number of iterations it asks for.
+    let mut new: HashMap<V, V> = HashMap::new();
+    let count = first.params.len();
+    for v in first.params.iter_mut().chain(&mut first.ins) {
+        let (mut o, t) = (f.ops[*v as usize].clone(), f.ty[*v as usize]);
+        o.map(&mut |x| *new.get(&x).unwrap_or(&x));
+        if new.len() == count { o = Op::CI(least); }
+        let w = f.val(o, t); new.insert(*v, w); *v = w;
+    }
+    let Term::Br(c, ..) = first.term else { unreachable!() };
+    first.term = Term::Br(new[&c], guard, first.params.clone(), h, first.params.clone());
+    f.blocks.push(first);
 }
 
 /// Copies of a small vector body between two tests of the counter, and the largest body, in
@@ -286,13 +306,26 @@ fn product(f: &Func, mut x: V, lane: i64, wide: i64, plan: &HashMap<V, Plan>, in
     ok.then_some(Entry::Product(BO::Madd, a, b))
 }
 
+/// Whether `v < bound` is known on the edge from `b` to `to`, because a branch on the way tests it.
+fn below(f: &Func, preds: &[Vec<B>], b: B, to: B, v: V, bound: V, depth: u32) -> bool {
+    if let Term::Br(c, t, _, e, _) = &f.blocks[b].term { if *t == to && *e != to {
+        // Value numbering puts a constant second.
+        if matches!(f.ops[*c as usize], Op::Cmp(CC::Lt, x, y) if (x, y) == (v, bound)) || matches!(f.ops[*c as usize], Op::Cmp(CC::Gt, y, x) if (x, y) == (v, bound)) { return true; }
+    } }
+    // Otherwise every way into `b` must establish it, for what each passes if `v` is a parameter.
+    let at = f.blocks[b].params.iter().position(|&p| p == v);
+    let born = |x: V| f.blocks[b].ins.contains(&x);
+    depth > 0 && !preds[b].is_empty() && !born(v) && !born(bound) && !f.blocks[b].params.contains(&bound) && preds[b].iter().all(|&q| f.blocks[q].term.succ().iter().filter(|(s, _)| *s == b).all(|(_, a)| below(f, preds, q, b, at.map_or(v, |k| a[k]), bound, depth - 1)))
+}
+
 /// Combines two vectors of partial results.
 fn join(o: BO, a: V, b: V, lanes: i64) -> Op {
     match o { BO::MaxS if lanes == 4 => Op::VSel(CC::Gt, [a, b, a, b]), BO::MinS if lanes == 4 => Op::VSel(CC::Lt, [a, b, a, b]), _ => Op::VBin(o, a, b) }
 }
 
-/// Vectorises the loop with the narrowest lane of at least `min` bytes that is exact, and returns it.
-fn try_loop(f: &mut Func, h: B, min: i64) -> Option<i64> {
+/// Vectorises the loop with the narrowest lane of at least `min` bytes that is exact. Returns that
+/// lane and the block that decides whether the loop is long enough.
+fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
     let bl = f.blocks[h].clone();
     let Term::Br(c, t, ta, exit, ea) = &bl.term else { return None };
     if *t != h || *exit == h { return None; }
@@ -315,6 +348,11 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<i64> {
     // Dependences: a stored array may only be read at the very same position.
     for (r, b, o) in &stores { for (r2, b2, o2) in loads.iter().chain(&stores) { if r == r2 && (b != b2 || o != o2) { return None; } } }
 
+    // A loop that tests at the bottom may be entered with the counter at or past the limit.
+    let order = rpo(f);
+    let ps = preds(f, &order);
+    let tested = ps[h].iter().filter(|&&b| b != h).all(|&b| f.blocks[b].term.succ().iter().filter(|(s, _)| *s == h).all(|(_, a)| below(f, &ps, b, h, a[at], bound, 4)));
+
     // Build: guard -> preheader -> (unrolled loop ->) vector loop -> exit test -> scalar remainder
     // (the old loop).
     let d = bl.depth;
@@ -329,11 +367,10 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<i64> {
     let g0 = entry[at];
     let k = mk(f, Op::CI(vf), ty, 1);
     let rem = mk(f, Op::Bin(BO::Sub, bound, g0), ty, 1);
-    // Nothing guarantees `g0 < bound` here: a loop that tests at the bottom runs once anyway.
-    let below = mk(f, Op::Cmp(CC::Lt, g0, bound), P::Bool, 1);
-    let long = mk(f, Op::Cmp(CC::Ae, rem, k), P::Bool, 1); // unsigned, exact when `below`
-    let gc = mk(f, Op::Bin(BO::And, below, long), P::Bool, 1);
-    f.blocks.push(Block { params: entry.clone(), ins: vec![k, rem, below, long, gc], term: Term::Br(gc, pre, vec![], h, entry.clone()), depth: d - 1 });
+    let under = mk(f, Op::Cmp(CC::Lt, g0, bound), P::Bool, 1);
+    let long = mk(f, Op::Cmp(CC::Ae, rem, k), P::Bool, 1); // unsigned, exact when `under`
+    let gc = if tested { long } else { mk(f, Op::Bin(BO::And, under, long), P::Bool, 1) };
+    f.blocks.push(Block { params: entry.clone(), ins: if tested { vec![k, rem, long] } else { vec![k, rem, under, long, gc] }, term: Term::Br(gc, pre, vec![], h, entry.clone()), depth: d - 1 });
     let lim = mk(f, Op::Bin(BO::Sub, bound, k), ty, 1); // bound - vf >= g0, so it cannot wrap
     let mut pins = vec![lim];
     let i = mk(f, Op::Param, ty, 1);
@@ -399,40 +436,50 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<i64> {
         let a = mk(f, Op::Param, t, lanes);
         let mut sum = a;
         for (minus, e) in &p.entries {
-            let mut put = |f: &mut Func, o: Op, width: i64| -> V { let v = mk(f, o, t, 32 / width); out.push(v); v };
+            let of = |width: i64| (t, 32 / width);
+            let mut put = |f: &mut Func, o: Op, (t, lanes): (P, i64)| -> V { let v = mk(f, o, t, lanes); out.push(v); v };
             // A vector of whole numbers, the width of its lanes, and whether they are signed.
             let (mut x, mut width, mut sign) = match *e {
                 Entry::Same(x) => (vec_of(f, x, &m, &mut pins), p.wide, true),
                 Entry::Add(x, sign) => (vec_of(f, x, &m, &mut pins), lane, sign),
-                Entry::Product(BO::Madd, x, y) => { let (x, y) = (vec_of(f, x, &m, &mut pins), vec_of(f, y, &m, &mut pins)); (put(f, Op::VBin(BO::Madd, x, y), 4), 4, true) }
+                Entry::Product(BO::Madd, x, y) => { let (x, y) = (vec_of(f, x, &m, &mut pins), vec_of(f, y, &m, &mut pins)); (put(f, Op::VBin(BO::Madd, x, y), of(4)), 4, true) }
                 Entry::Product(o, x, y) => {
                     let (x, y) = (vec_of(f, x, &m, &mut pins), vec_of(f, y, &m, &mut pins));
-                    let even = put(f, Op::VBin(o, x, y), 8);
-                    let (x, y) = (put(f, Op::VShift(BO::Shr, x, 32), 8), put(f, Op::VShift(BO::Shr, y, 32), 8));
-                    let odd = put(f, Op::VBin(o, x, y), 8);
-                    (put(f, Op::VBin(BO::Add, even, odd), 8), 8, true)
+                    let even = put(f, Op::VBin(o, x, y), of(8));
+                    let (x, y) = (put(f, Op::VShift(BO::Shr, x, 32), of(8)), put(f, Op::VShift(BO::Shr, y, 32), of(8)));
+                    let odd = put(f, Op::VBin(o, x, y), of(8));
+                    (put(f, Op::VBin(BO::Add, even, odd), of(8)), 8, true)
                 }
             };
             while width < p.wide {
                 (x, width, sign) = match (width, sign) {
                     (1, _) => {
                         // Signed bytes are moved up by 128, and eight times 128 is taken off the sum.
-                        let y = if sign { let k = fill(f, -128, 1, &mut pins); put(f, Op::VBin(BO::Xor, x, k), 1) } else { x };
+                        let y = if sign { let k = fill(f, -128, 1, &mut pins); put(f, Op::VBin(BO::Xor, x, k), of(1)) } else { x };
                         let z = fill(f, 0, 8, &mut pins);
-                        let y = put(f, Op::VBin(BO::Sad, y, z), 8);
-                        (if sign { let k = fill(f, 8 * 128, 8, &mut pins); put(f, Op::VBin(BO::Sub, y, k), 8) } else { y }, 8, true)
+                        let y = put(f, Op::VBin(BO::Sad, y, z), of(8));
+                        (if sign { let k = fill(f, 8 * 128, 8, &mut pins); put(f, Op::VBin(BO::Sub, y, k), of(8)) } else { y }, 8, true)
                     }
-                    (2, true) => { let k = fill(f, 1, 2, &mut pins); (put(f, Op::VBin(BO::Madd, x, k), 4), 4, true) }
-                    (_, true) => { let (low, high) = (put(f, Op::VWide(false, true, x), 8), put(f, Op::VWide(true, true, x), 8)); (put(f, Op::VBin(BO::Add, low, high), 8), 8, true) }
+                    (2, true) => { let k = fill(f, 1, 2, &mut pins); (put(f, Op::VBin(BO::Madd, x, k), of(4)), 4, true) }
+                    // An element loaded only to be widened is loaded in halves, if no store of this turn
+                    // can come in between.
+                    (_, true) if stores.is_empty() && matches!(f.ops[x as usize], Op::VLoad(..)) => {
+                        let Op::VLoad(b, at) = f.ops[x as usize] else { unreachable!() };
+                        let (e, l) = (f.ty[x as usize], f.lanes[x as usize] as i64 / 2);
+                        let k = put(f, Op::CI(l), (ty, 1)); let next = put(f, Op::Bin(BO::Add, at, k), (ty, 1));
+                        let (low, high) = (put(f, Op::VLoad(b, at), (e, l)), put(f, Op::VLoad(b, next), (e, l)));
+                        (put(f, Op::VBin(BO::Add, low, high), of(8)), 8, true)
+                    }
+                    (_, true) => { let (low, high) = (put(f, Op::VWide(false, true, x), of(8)), put(f, Op::VWide(true, true, x), of(8))); (put(f, Op::VBin(BO::Add, low, high), of(8)), 8, true) }
                     (w, false) => {
                         let (k, b) = (fill(f, (1 << (8 * w)) - 1, 2 * w, &mut pins), 8 * w as u8);
-                        let (low, high) = (put(f, Op::VBin(BO::And, x, k), 2 * w), put(f, Op::VShift(BO::Shr, x, b), 2 * w));
-                        (put(f, Op::VBin(BO::Add, low, high), 2 * w), 2 * w, true)
+                        let (low, high) = (put(f, Op::VBin(BO::And, x, k), of(2 * w)), put(f, Op::VShift(BO::Shr, x, b), of(2 * w)));
+                        (put(f, Op::VBin(BO::Add, low, high), of(2 * w)), 2 * w, true)
                     }
                 };
             }
             let o = if *minus { Op::VBin(BO::Sub, sum, x) } else { join(p.op, sum, x, lanes) };
-            sum = put(f, o, p.wide);
+            sum = put(f, o, of(p.wide));
         }
         acc.push(a); acc_next.push(sum); start.push(first);
         debug_assert!(f.ty[r.param as usize].size() <= p.wide || !matches!(p.op, BO::Add));
@@ -528,7 +575,7 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<i64> {
     }
     let Term::Br(_, _, _, e_old, ea_old) = &mut f.blocks[h].term else { unreachable!() };
     (*e_old, *ea_old) = (out_edge, ta.clone());
-    Some(lane)
+    Some((lane, guard))
 }
 
 type Access = Vec<(V, V, i64)>;

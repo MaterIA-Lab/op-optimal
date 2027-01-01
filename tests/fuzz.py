@@ -130,6 +130,7 @@ class Gen:
             q = r.random()
             if r.random() < .15: return s.narrow(ind)
             if r.random() < .15: return s.recur(ind)
+            if r.random() < .2: return s.total(ind)
             if r.random() < .2: return s.late(ind) if r.random() < .5 else s.mixer(ind)
             if r.random() < .2: return s.chain(ind)
             if q < .12: return s.fixed(ind)
@@ -511,6 +512,91 @@ class Gen:
             x = 0
             for i in range(N): x = (x * 1000003 + out[i] + second[i] * 31) % (1 << 64)
             e["out"].append(str(x))
+        return text, g
+    def total(s, ind):
+        """Loops that carry sums, products, smallest and largest values and bit combinations, alone or
+        several at once, beside stores; some also read a partial result, which fixes the order."""
+        r = s.r; p = "    " * ind; v, z, h, limit = (s.name() for _ in range(4)); N = 600; q = p + "        "
+        fl = r.random() < .25; kinds = ["f32", "f64"] if fl else list(T); ft = r.choice(kinds); arrays, head, cells = [], "", {}
+        for _ in range(3):
+            n = s.name(); t = ft if fl else r.choice(kinds if r.random() < .6 else ["u8", "i16", "i32"]); m, a, sh = r.randrange(1, 1 << 30) | 1, r.randrange(1 << 20), r.choice([0, 0, 3, 7, 11])
+            if fl: text, data = f"{t}((z * {m % 97 + 1} + {a % 50}) % 41 - 20)", [float((k * (m % 97 + 1) + a % 50) % 41 - 20) for k in range(N)]
+            else: text, data = f"{t}%((z * {m} + {a}) >> {sh})", [wrap((k * m + a) >> sh, t) for k in range(N)]
+            head += f"{p}    let {n} = alloc [{t}; {N}];\n{p}    for z in 0..{N} {{ {n}[z] = {text}; }}\n"
+            # The extremes, next to each other, are where a sum of pairs or a sign goes wrong.
+            if not fl and r.random() < .5:
+                at, c = r.randrange(0, 500), r.choice(T[t])
+                for k in range(at, at + 20): data[k] = c
+                head += f"{p}    for z in {at}..{at + 20} {{ {n}[z] = {c}; }}\n"
+            arrays.append((n, t, data))
+        # Every result is a whole number that even an f32 holds, so all orders give the same one.
+        ones = s.name(); signs = [-1.0 if k % 5 == 2 or k % 7 == 3 else 1.0 for k in range(N)]
+        if fl: head += f"{p}    let {ones} = alloc [{ft}; {N}];\n{p}    for z in 0..{N} {{ {ones}[z] = {ft}(1.0); if z % 5 == 2 || z % 7 == 3 {{ {ones}[z] = {ft}(-1.0); }} }}\n"
+        steps, results = [], []
+        def element():
+            n, t, data = r.choice(arrays); o = r.choice([0, 0, 0, 1, 2]); return f"{n}[{v} + {o}]", lambda i: data[i + o]
+        def reduction():
+            x = s.name(); flip = r.random() < .3; two = r.random() < .25
+            if fl:
+                R = ft; o = r.choice(["+~", "+~", "+~", "*~"]); first = r.choice([0.0, 3.0, -7.0]) if o == "+~" else r.choice([1.0, -3.0])
+                def term():
+                    if o == "*~": k = r.choice([0, 1, 2]); return f"{ones}[{v} + {k}]", lambda i: signs[i + k]
+                    (a, f), (b, g) = element(), element(); k = r.random()
+                    return (a, f) if k < .4 else (f"{a} * {b}", lambda i: f(i) * g(i)) if k < .8 else (f"({a} +~ {b})", lambda i: f(i) + g(i))
+                do = (lambda a, b: a + b) if o == "+~" else (lambda a, b: a * b); lit = f"{R}({'-' if first < 0 else ''}{abs(first)!r})"
+            else:
+                R = r.choice(["i32", "i64", "u64", "u32", r.choice(list(T))]); o = r.choice(["+%", "+%", "+%", "+%", "-%", "*%", "&", "|", "^", "min", "max", "max", "min"]); first = r.choice([0, 1, T[R][0], T[R][1], r.randint(*T[R])])
+                if o == "-%": flip = False
+                def term():
+                    W = r.choice([R, R, "i32", "u32", "i64"]); a, f, (lo, hi) = s.narrow_expr(W, v, r.choice([0, 0, 1, 1, 2]), arrays, [])
+                    if W == R: return a, f
+                    return (f"{R}({a})", f) if T[R][0] <= lo and hi <= T[R][1] else (f"{R}%({a})", lambda i: wrap(f(i), R))
+                do = {"+%": lambda a, b: wrap(a + b, R), "-%": lambda a, b: wrap(a - b, R), "*%": lambda a, b: wrap(a * b, R), "&": lambda a, b: a & b, "|": lambda a, b: a | b, "^": lambda a, b: a ^ b, "min": min, "max": max}[o]; lit = f"{R}({first})"
+            put = lambda a, b: f"{o}({a}, {b})" if o in ("min", "max") else f"{a} {o} {b}"
+            (a, f), (b, g) = term(), term(); text = put(f"({a})", x) if flip else put(x, f"({a})")
+            if two: text = put(text, f"({b})")
+            def step(i, x=x, f=f, g=g, do=do, two=two):
+                cells[x] = do(cells[x], f(i))
+                if two: cells[x] = do(cells[x], g(i))
+            steps.append((f"{x} = {text};", step)); results.append((x, R, lit, first))
+        for _ in range(r.choice([1, 1, 1, 2, 2, 3])): reduction()
+        if r.random() < .35:
+            # A store beside them, to the element that was read or to an array that nothing reads.
+            n, t, data = r.choice(arrays); W = r.choice(["i32", "u32"])
+            if fl: k = r.choice([0.5, 1.0, -1.0]); (a, f) = (f"{n}[{v}] * {t}({'-' if k < 0 else ''}{abs(k)!r})", lambda i, data=data, k=k: float(data[i] * k)) if k != 0.5 else (f"{t}(0.5)", lambda i: 0.5)
+            else: a, f, _ = s.narrow_expr(W, v, 1, arrays, []); a, f = f"{t}%({a})", lambda i, f=f, t=t: wrap(f(i), t)
+            def store(i, data=data, f=f): data[i] = f(i)
+            # Halves are exact too, but a product of two would need more digits than the rest allows.
+            if not (fl and k == 0.5): steps.insert(r.randrange(len(steps) + 1), (f"{n}[{v}] = {a};", store))
+        if r.random() < .12:
+            # A partial result is read, so this one cannot be split.
+            x, R, *_ = r.choice(results); n, t, data = r.choice(arrays)
+            if t == R:
+                def peek(i, data=data, x=x): data[i] = cells[x]
+                if not fl: steps.insert(r.randrange(len(steps) + 1), (f"{n}[{v}] = {x};", peek))
+        j = r.randrange(64); k = r.choice([1, 1, 9, 10]); c = r.randrange(0, 40); lo = r.choice([0, 0, 1, r.randrange(0, 40)]); shape = r.choice(["for", "for", "while", "bottom"]); top = lambda e: (e["knob"][j] * k + c) % 598
+        body = "\n".join(q + a for a, _ in steps); setup = "".join(f"{p}    var {x}: {R} = {lit};\n" for x, R, lit, _ in results)
+        if shape == "for": loop = f"{p}    for {v} in {lo}..{limit} {{\n{body}\n{p}    }}"
+        elif shape == "while": loop = f"{p}    var {v}: i64 = {lo};\n{p}    while {v} < {limit} invariant {v} >= 0 && {v} <= 598 {{\n{body}\n{q}{v} = {v} + 1;\n{p}    }}"
+        else: loop = f"{p}    var {v}: i64 = {lo};\n{p}    while true invariant {v} >= 0 && {v} <= 597 {{\n{body}\n{q}{v} = {v} + 1;\n{q}if !({v} < {limit}) {{ break; }}\n{p}    }}"
+        show = lambda x, R: f"print_u64(bits(f64({x})))" if fl else f"print_u64(u64({x}))" if R[0] == "u" else f"print_i64(i64({x}))"
+        tail = "".join(f"{p}    {show(x, R)}; newline();\n" for x, R, *_ in results) + (f"{p}    print_i64({v}); newline();\n" if shape != "for" else "")
+        look = lambda n: f"bits(f64({n}[z]))" if fl else f"u64%({n}[z])"
+        tail += f"{p}    var {h}: u64 = 0;\n{p}    for z in 0..{N} {{ " + " ".join(f"{h} = {h} *% 1000003 +% {look(n)};" for n, *_ in arrays) + f" }}\n{p}    print_u64({h}); newline();\n"
+        text = f"{p}region {{\n{head}{p}    let {limit}: i64{{0..598}} = (knob[{j}] * {k} + {c}) % 598;\n{setup}{loop}\n{tail}{p}}}"
+        start = [list(a[2]) for a in arrays]
+        def g(e):
+            for (_, _, data), d in zip(arrays, start): data[:] = d
+            for x, _, _, first in results: cells[x] = first
+            i, end = lo, top(e)
+            while i < end or (shape == "bottom" and i == lo):
+                for _, f in steps: f(i)
+                i += 1
+            e["out"] += [fbits(cells[x]) if fl else str(cells[x]) for x, *_ in results] + ([str(i)] if shape != "for" else [])
+            y = 0
+            for k in range(N):
+                for _, _, data in arrays: y = (y * 1000003 + (int(fbits(data[k])) if fl else data[k])) % (1 << 64)
+            e["out"].append(str(y))
         return text, g
     def recur(s, ind):
         """Loops that load what an earlier turn loaded or stored: several offsets of the same arrays,

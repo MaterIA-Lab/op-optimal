@@ -763,9 +763,7 @@ impl Ctx<'_> {
         }
         if t.float() {
             let d = self.xdst(v);
-            // An f32 register holds zeros above the number.
-            if w == 4 { self.a.vex(0, 1, false, false, 0x57, X15, X15, M::Reg(X15)); self.a.vex(2, 1, false, false, 0x10, d, X15, M::Reg(X14)); } // vmovss
-            else { self.mv(L::X(d), L::X(X14)); }
+            self.mv(L::X(d), L::X(X14));
             return self.xdone(v, d);
         }
         let d = self.dst(v);
