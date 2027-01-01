@@ -11,6 +11,7 @@
 //! - Checks, calls and anything with an effect never move; such a loop is left alone.
 use crate::ir::*;
 use crate::opt::{dominates, idoms, loops, preds, preheader, rewrite, root, rpo};
+use crate::skip::Skip;
 use crate::vec::{self, Join, Link};
 use std::collections::{HashMap, HashSet};
 
@@ -43,12 +44,18 @@ pub fn run(f: &mut Func, all: bool, tidy: impl Fn(&mut Func)) {
             Some(g)
         };
         let Some(mut g) = flat(alone.f.clone()) else { continue };
-        let least = shortest(f, h, &body);
+        let least = way(f, h, &body, 0.25, f64::min);
         let fits = vec::fits(&g, h);
+        let mut rare = false;
         match fits {
-            Some((lane, turns)) => {
-                let wide = f64::max(g.blocks[h].ins.iter().map(|&v| cycles(&g, v, Some(lane))).sum(), waiting(&g, h, lane));
-                if !all && wide * lane as f64 / 32.0 > WORSE * least { continue; }
+            Some((lane, turns, skip)) => {
+                let wide = f64::max(g.blocks[h].ins.iter().map(|&v| cycles(&g, v, Some(lane))).sum(), waiting(&g, &g.blocks[h].ins, lane, &|_| false));
+                let lanes = 32.0 / lane as f64;
+                if wide > WORSE * least * lanes {
+                    // Too much work to do always, but perhaps not if a vector may jump over it.
+                    rare = skip.is_some_and(|s: Skip| s.pays(lanes, way(f, h, &body, 0.0, f64::min), way(f, h, &body, 0.0, f64::max)));
+                    if !all && !rare { continue; }
+                }
                 // The turns left over are done one by one. If that would cost much more than the branches
                 // did, they keep the branches.
                 let one: f64 = g.blocks[h].ins.iter().map(|&v| cycles(&g, v, None)).sum();
@@ -61,6 +68,7 @@ pub fn run(f: &mut Func, all: bool, tidy: impl Fn(&mut Func)) {
             None => if !all { continue; }
         }
         alone.put_back(f, g, before, &body);
+        if rare { f.rare.insert(h); }
     }
 }
 
@@ -77,7 +85,7 @@ impl Alone {
         for (b, o) in f.blocks.iter().enumerate() { if !body.contains(&b) { live.extend(o.term.uses()); for &v in &o.ins { live.extend(f.ops[v as usize].uses()); } } }
         live.retain(|v| made.contains(v)); live.sort(); live.dedup();
         let blocks = f.blocks.iter().enumerate().map(|(b, o)| if body.contains(&b) { o.clone() } else { Block::default() }).collect();
-        let mut g = Func { name: f.name.clone(), params: vec![], blocks, ops: f.ops.clone(), ty: f.ty.clone(), lanes: f.lanes.clone(), ret: None, free: f.free.clone() };
+        let mut g = Func { name: f.name.clone(), params: vec![], blocks, ops: f.ops.clone(), ty: f.ty.clone(), lanes: f.lanes.clone(), ret: None, free: f.free.clone(), rare: f.rare.clone() };
         let Term::Jmp(_, first) = f.blocks[before].term.clone() else { unreachable!("a preheader only leads to its loop") };
         // The constants that the loop reads come along, so that equal ones are found to be equal.
         let mut known: Vec<V> = body.iter().flat_map(|&b| f.blocks[b].ins.iter().flat_map(|&v| f.ops[v as usize].uses()).chain(f.blocks[b].term.uses())).chain(first.iter().copied()).collect();
@@ -138,7 +146,7 @@ const SPARE: f64 = 1.0;
 /// Cycles that an instruction adds to a long loop, by how many of its kind a current x86-64 core starts
 /// per cycle: one scalar, or one vector with lanes of some bytes. Checked against measured break-even
 /// points (notes/design/if-conversion.md).
-fn cycles(f: &Func, v: V, lane: Option<i64>) -> f64 {
+pub fn cycles(f: &Func, v: V, lane: Option<i64>) -> f64 {
     let double = f.ty[v as usize].size() == 8;
     let plain = if lane.is_some() { 1.0 / 3.0 } else { 0.25 };
     match f.ops[v as usize] {
@@ -158,32 +166,35 @@ fn cycles(f: &Func, v: V, lane: Option<i64>) -> f64 {
 /// lanes, which took as long as 120 to 190 would.
 const WINDOW: f64 = 140.0;
 /// The cycles of a turn that is mostly waiting: each instruction of a long chain waits for the one before,
-/// and only so many turns overlap.
-fn waiting(f: &Func, h: B, lane: i64) -> f64 {
+/// and only so many turns overlap. `free`: what becomes no instruction.
+pub fn waiting(f: &Func, ins: &[V], lane: i64, free: &dyn Fn(V) -> bool) -> f64 {
     let mut ready: HashMap<V, f64> = HashMap::new();
     let mut count = 0.0;
-    for &v in &f.blocks[h].ins {
+    for &v in ins {
         let o = &f.ops[v as usize];
         let takes = match o {
             Op::CI(_) | Op::CF(_) => continue,
+            _ if free(v) => 0.0,
             Op::Bin(BO::FDiv, ..) => 12.0, Op::Un(UO::Sqrt, _) => 16.0,
             Op::Bin(BO::Mul | BO::Mul32, ..) => if lane >= 4 { 10.0 } else { 5.0 },
             Op::Bin(BO::FAdd | BO::FSub | BO::FMul | BO::FMin | BO::FMax | BO::FAddR | BO::FMulR, ..) | Op::Load(..) => 4.0,
             _ => 1.0,
         };
-        count += 1.0;
+        if takes > 0.0 { count += 1.0; }
         let at = o.uses().iter().filter_map(|u| ready.get(u)).fold(0.0, |a: f64, &b| a.max(b));
         ready.insert(v, at + takes);
     }
     count * ready.values().fold(0.0, |a: f64, &b| a.max(b)) / WINDOW
 }
-/// The cycles of the shortest way through the loop.
-fn shortest(f: &Func, h: B, body: &HashSet<B>) -> f64 {
+/// The cycles of the shortest way through the loop, or of the longest: `pick` chooses at every branch, which
+/// costs `jump`. Against loops that jump over work nothing is counted for it, because the processor joins it
+/// with the comparison before it.
+fn way(f: &Func, h: B, body: &HashSet<B>, jump: f64, pick: fn(f64, f64) -> f64) -> f64 {
     let order = rpo(f);
     let mut to: HashMap<B, f64> = HashMap::new();
     for &b in order.iter().rev().filter(|b| body.contains(b)) {
-        let own: f64 = f.blocks[b].ins.iter().map(|&v| cycles(f, v, None)).sum::<f64>() + 0.25 * matches!(f.blocks[b].term, Term::Br(..)) as u32 as f64;
-        let rest = f.blocks[b].term.succ().iter().filter(|(s, _)| *s != h && body.contains(s)).filter_map(|(s, _)| to.get(s).copied()).reduce(f64::min);
+        let own: f64 = f.blocks[b].ins.iter().map(|&v| cycles(f, v, None)).sum::<f64>() + jump * matches!(f.blocks[b].term, Term::Br(..)) as u32 as f64;
+        let rest = f.blocks[b].term.succ().iter().filter(|(s, _)| *s != h && body.contains(s)).filter_map(|(s, _)| to.get(s).copied()).reduce(pick);
         to.insert(b, own + rest.unwrap_or(0.0));
     }
     to[&h]

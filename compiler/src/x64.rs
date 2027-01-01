@@ -162,7 +162,7 @@ fn folded(f: &Func, order: &[B]) -> Vec<bool> {
     for &b in order { for &v in &f.blocks[b].ins { let i = v as usize; fold[i] = match &f.ops[i] {
         // A 32-bit instruction takes any 32-bit constant.
         Op::CI(c) => i32::try_from(*c).is_ok() || (u32::try_from(*c).is_ok() && uses[i] == low[i]), Op::CF(_) => true,
-        Op::Cmp(..) => uses[i] == good[i],
+        Op::Cmp(..) | Op::VAny(_) => uses[i] == good[i],
         Op::FCmp(c, ..) => !matches!(c, CC::Eq | CC::Ne) && uses[i] == good[i],
         // Address offset: x + small constant, used only as an index.
         Op::Bin(BO::Add, _, k) => uses[i] == good[i] && matches!(f.ops[*k as usize], Op::CI(c) if c.unsigned_abs() < 1 << 24),
@@ -472,6 +472,7 @@ impl Ctx<'_> {
                 self.a.vex(if s { 0 } else { 1 }, 1, false, false, 0x2E, r, 0, m);
                 return c;
             }
+            Op::VAny(a) => { let x = self.vreg(a, X14); self.a.vex(1, 2, false, true, 0x17, x, 0, M::Reg(x)); return 5; } // vptest
             _ => {}
         } }
         if let L::I(c) = self.l(v) { self.a.mov_imm(RAX, c); self.a.rm(&[0x85], RAX, M::Reg(RAX)); return 5; }
@@ -608,8 +609,8 @@ impl Ctx<'_> {
                 UO::FToBits => { let d = self.dst(v); let r = self.xreg(a, X14); self.a.vex(1, 1, true, false, 0x7E, r, 0, M::Reg(d)); self.done(v, d); }
                 UO::BitsToF => { let d = self.xdst(v); let r = self.reg(a, RAX); self.a.vex(1, 1, true, false, 0x6E, d, 0, M::Reg(r)); self.xdone(v, d); }
             },
-            Op::Cmp(c, a, b) => {
-                self.fold[v as usize] = true; let k = self.cond(v); self.fold[v as usize] = false; let _ = (c, a, b);
+            Op::Cmp(..) | Op::VAny(_) => {
+                self.fold[v as usize] = true; let k = self.cond(v); self.fold[v as usize] = false;
                 let d = self.dst(v); self.a.op(&[], false, &[0x0F, 0x90 | k], 0, M::Reg(RAX), true, 0); self.extend(P::U8, d, M::Reg(RAX)); self.done(v, d);
             }
             Op::FCmp(c, a, b) => {

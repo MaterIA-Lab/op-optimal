@@ -13,17 +13,19 @@
 //! and 16 bits rely only on ranges rebuilt here. See notes/design/narrow-lanes.md.
 use crate::ir::*;
 use crate::opt::{loops, preds, root, rpo};
+use crate::skip::{self, Place, Skip};
 use std::collections::{HashMap, HashSet};
 
-/// Returns the loops that are left with what the vector loops do not do.
-pub fn run(f: &mut Func) -> Vec<B> {
+/// Returns the loops that are left with what the vector loops do not do. `all`: jump over work wherever that
+/// can be done, also where it is slower.
+pub fn run(f: &mut Func, all: bool) -> Vec<B> {
     let mut rest = vec![];
     for (h, body) in loops(f) {
         if body.len() != 1 { continue; }
-        let Some((lane, guard)) = try_loop(f, h, 1) else { continue };
+        let Some((lane, guard)) = try_loop(f, h, 1, all) else { continue };
         rest.push(h);
         // Narrow lanes leave up to 31 iterations over, so what is left is vectorised again.
-        if lane < 4 { if let Some((again, _)) = try_loop(f, h, 4) { shortcut(f, guard, h, 32 / again); } }
+        if lane < 4 { if let Some((again, _)) = try_loop(f, h, 4, all) { shortcut(f, guard, h, 32 / again); } }
     }
     rest
 }
@@ -160,12 +162,12 @@ fn multiply64(f: &Func, a: V, b: V, memo: &mut HashMap<V, Range>) -> Option<BO> 
 /// A parameter of the loop that every turn combines with new values by one operation that gives the
 /// same result in any order and grouping: `s = s +% x`, `m = max(m, x)`, `f = f +~ x`. Nothing else
 /// in the loop reads it, or any value between it and `next`, so partial results are never seen.
-struct Reduction {
-    param: V, op: Join,
+pub struct Reduction {
+    pub param: V, pub op: Join,
     /// What is combined in, and whether it is subtracted.
-    terms: Vec<(bool, V)>,
+    pub terms: Vec<(bool, V)>,
     /// The instructions that do it. The vector loop does not repeat them.
-    path: Vec<V>,
+    pub path: Vec<V>,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Join {
@@ -393,13 +395,13 @@ fn test(f: &Func, v: V, lane: i64, memo: &mut HashMap<V, Range>) -> Option<Test>
 
 /// A loop that can be computed in lanes of `lane` bytes: its counter and that parameter's position, the
 /// limit, every value of the body, what it carries, and the plan.
-struct Ready { iv: V, at: usize, bound: V, inside: HashSet<V>, reds: Vec<Reduction>, lane: i64, planned: Planned }
-/// Whether the loop of block `h` alone will be vectorised: the bytes of its lanes, and the number of turns
-/// of which the vector loops leave no multiple undone.
-pub fn fits(f: &Func, h: B) -> Option<(i64, i64)> {
-    let lane = examine(f, h, 1)?.lane;
+struct Ready { iv: V, at: usize, bound: V, inside: HashSet<V>, reds: Vec<Reduction>, lane: i64, planned: Planned, skip: Option<Skip> }
+/// Whether the loop of block `h` alone will be vectorised: the bytes of its lanes, the number of turns
+/// of which the vector loops leave no multiple undone, and what a vector can jump over.
+pub fn fits(f: &Func, h: B) -> Option<(i64, i64, Option<Skip>)> {
+    let Ready { lane, skip, .. } = examine(f, h, 1)?;
     let last = if lane < 4 { examine(f, h, 4).map_or(lane, |r| r.lane) } else { lane };
-    Some((lane, 32 / last))
+    Some((lane, 32 / last, skip))
 }
 /// Everything that decides whether a loop is vectorised, with the narrowest exact lane of at least
 /// `min` bytes. Changes nothing.
@@ -424,13 +426,18 @@ fn examine(f: &Func, h: B, min: i64) -> Option<Ready> {
     let (lane, planned) = [1i64, 2, 4, 8].into_iter().filter(|&w| w >= min).find_map(|w| plan_at(f, &bl, &inside, iv, &reds, w).map(|p| (w, p)))?;
     // Dependences: a stored array may only be read at the very same position.
     for (r, b, o) in &planned.stores { for (r2, b2, o2) in planned.loads.iter().chain(&planned.stores) { if r == r2 && (b != b2 || o != o2) { return None; } } }
-    Some(Ready { iv, at, bound, inside, reds, lane, planned })
+    let scalar = planned.plan.iter().filter(|(_, p)| matches!(p, Plan::Scalar)).map(|(v, _)| *v).collect();
+    let skip = skip::find(&skip::Body { f, bl: &bl, reds: &reds, scalar: &scalar, lane });
+    Some(Ready { iv, at, bound, inside, reds, lane, planned, skip })
 }
 
 /// Vectorises the loop with the narrowest lane of at least `min` bytes that is exact. Returns that
 /// lane and the block that decides whether the loop is long enough.
-fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
-    let Ready { iv, at, bound, inside, reds, lane, planned: Planned { plan, tests, stores, mut known, partials, .. } } = examine(f, h, min)?;
+fn try_loop(f: &mut Func, h: B, min: i64, all: bool) -> Option<(i64, B)> {
+    let Ready { iv, at, bound, inside, reds, lane, planned: Planned { plan, tests, stores, mut known, partials, .. }, skip } = examine(f, h, min)?;
+    // Work that costs as much as a wrong guess of the jump is never slower to jump over, however often the
+    // condition holds. For less, `flatten` decides, because it knows what the alternative is.
+    let skip = skip.filter(|s| all || s.sure >= skip::MISS || f.rare.contains(&h));
     let bl = f.blocks[h].clone();
     let Term::Br(c, _, ta, exit, ea) = &bl.term else { unreachable!() };
     let others = || (0..bl.params.len()).filter(|&k| k != at);
@@ -465,7 +472,7 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
     let mut m: HashMap<V, V> = HashMap::from([(iv, i)]);
     let mut splat: HashMap<V, V> = HashMap::new();
     let mut out = vec![];
-    let skip: HashSet<V> = reds.iter().flat_map(|r| &r.path).copied().collect();
+    let path: HashSet<V> = reds.iter().flat_map(|r| &r.path).copied().collect();
     let mut vec_of = |f: &mut Func, x: V, m: &HashMap<V, V>, pins: &mut Vec<V>| -> V {
         if inside.contains(&x) && matches!(plan[&x], Plan::Vector) { return m[&x]; }
         *splat.entry(x).or_insert_with(|| {
@@ -483,8 +490,14 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
     // Masks for conditions that the loop does not change.
     let mut fixed: HashMap<V, V> = HashMap::new();
     // Comparisons that some selection reads as a mask.
-    let masks: HashSet<V> = bl.ins.iter().filter_map(|&v| match f.ops[v as usize] { Op::Sel(c, ..) if extreme(f, &tests, v, lane).is_none() => Some(c), _ => None }).collect();
-    for &v in bl.ins.iter().filter(|v| !skip.contains(v)) {
+    let masks: HashSet<V> = bl.ins.iter().filter_map(|&v| match f.ops[v as usize] { Op::Sel(c, ..) if extreme(f, &tests, v, lane).is_none() => Some(c), _ => None }).chain(skip.iter().flat_map(|s| s.when.iter().flatten().map(|l| l.0))).collect();
+    // Where each instruction of `out` goes, as `skip` decided, and what those of `Work` are equal to without it.
+    let mut own: Vec<Place> = vec![];
+    let mut instead: HashMap<V, V> = HashMap::new();
+    let mut now = Place::Head;
+    for &v in bl.ins.iter().filter(|v| !path.contains(v)) {
+        own.resize(out.len(), now);
+        now = skip.as_ref().map_or(Place::Head, |s| s.place.get(&v).copied().unwrap_or(Place::Head));
         let mut o = f.ops[v as usize].clone();
         let t = f.ty[v as usize];
         if matches!(plan[&v], Plan::Scalar) { if v == *c { continue; } o.map(&mut |x| *m.get(&x).unwrap_or(&x)); let n = mk(f, o, t, 1); m.insert(v, n); out.push(n); continue; }
@@ -551,15 +564,27 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
         };
         m.insert(v, n); out.push(n);
     }
+    own.resize(out.len(), now);
+    if let Some(s) = &skip {
+        // An inverted value belongs to the value, not to the first comparison that reads it.
+        for (x, w) in &inverted { if let Some(k) = out.iter().position(|o| o == w) { own[k] = s.place[x]; } }
+        for (&v, &x) in &s.instead { let x = vec_of(f, x, &m, &mut pins); instead.insert(m[&v], x); }
+    }
     // The partial results: one vector for each reduction, which starts with the value that changes
     // nothing. What the reduction held before the loop joins them after it.
     let (mut acc, mut acc_next, mut start) = (vec![], vec![], vec![]);
-    for (r, p) in reds.iter().zip(&partials) {
+    for (n, (r, p)) in reds.iter().zip(&partials).enumerate() {
         let (t, lanes) = (if p.ty.float() { p.ty } else { P::I64 }, 32 / p.wide);
-        let first = match p.neutral { Op::CI(c) => fill(f, c, p.wide, &mut pins), ref o => { let k = mk(f, o.clone(), t, 1); let s = mk(f, Op::VSplat(k), t, lanes); pins.extend([k, s]); s } };
+        // If every vector jumps over the terms, what a partial result starts with is what it ends with. The
+        // lowest number of a lane may then not be the lowest of the type, so start with that, which fits
+        // the lanes because the terms contain it.
+        let over = skip.as_ref().is_some_and(|s| s.terms[n].contains(&Place::Work));
+        let neutral = if over { nothing(r.op, f.ty[r.param as usize]).expect("a term that can be left out") } else { p.neutral.clone() };
+        let first = match neutral { Op::CI(c) => fill(f, c, p.wide, &mut pins), ref o => { let k = mk(f, o.clone(), t, 1); let s = mk(f, Op::VSplat(k), t, lanes); pins.extend([k, s]); s } };
         let a = mk(f, Op::Param, t, lanes);
         let mut sum = a;
-        for (minus, e) in &p.entries {
+        for (k, (minus, e)) in p.entries.iter().enumerate() {
+            let before = sum;
             let of = |width: i64| (t, 32 / width);
             let mut put = |f: &mut Func, o: Op, (t, lanes): (P, i64)| -> V { let v = mk(f, o, t, lanes); out.push(v); v };
             // A vector of whole numbers, the width of its lanes, and whether they are signed.
@@ -604,6 +629,9 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
                 };
             }
             sum = if *minus { put(f, Op::VBin(BO::Sub, sum, x), of(p.wide)) } else { join(p.op, sum, x, lanes, &mut |o| put(f, o, of(p.wide))) };
+            let place = skip.as_ref().map_or(Place::Head, |s| s.terms[n][k]);
+            own.resize(out.len(), place);
+            if place == Place::Work { let b = *instead.get(&before).unwrap_or(&before); instead.insert(sum, b); }
         }
         acc.push(a); acc_next.push(sum); start.push(first);
         debug_assert!(f.ty[r.param as usize].size() <= p.wide || !matches!(p.op, BO::Add));
@@ -643,7 +671,7 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
     // itself a remainder. The loop control and the test are then paid once for all the copies.
     let body = out[..out.len() - 3].to_vec();
     let small = body.iter().filter(|&&v| !matches!(f.ops[v as usize], Op::CI(_))).count() <= SMALL;
-    let unrolled = if min == 1 && small {
+    let unrolled = if min == 1 && small && skip.is_none() {
         // The guard has established `g0 <= lim`, so the difference is exact read as unsigned, and
         // `last` cannot wrap where it is used.
         let left = mk(f, Op::Bin(BO::Sub, lim, g0), ty, 1);
@@ -654,7 +682,43 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
         Some((base + 5, last, enough))
     } else { None };
     f.blocks.push(Block { params: vec![], ins: pins, term: match unrolled { Some((main, _, enough)) => Term::Br(enough, main, with(g0, &start.iter().flat_map(|&s| vec![s; TURNS as usize]).collect::<Vec<_>>()), vh, with(g0, &start)), None => Term::Jmp(vh, with(g0, &start)) }, depth: d - 1 });
-    f.blocks.push(Block { params: with(i, &acc), ins: out, term: Term::Br(vc, vh, with(ni, &acc_next), ve, with(ni, &acc_next)), depth: if unrolled.is_some() { d - 1 } else { d } });
+    let mut round = Block { params: with(i, &acc), ins: out, term: Term::Br(vc, vh, with(ni, &acc_next), ve, with(ni, &acc_next)), depth: if unrolled.is_some() { d - 1 } else { d } };
+    let mut apart = vec![];
+    if let Some(s) = &skip {
+        own.resize(round.ins.len(), Place::Tail);
+        let part = |p: Place| -> Vec<V> { round.ins.iter().zip(&own).filter(|(_, q)| **q == p).map(|(v, _)| *v).collect() };
+        let (mut head, work, tail) = (part(Place::Head), part(Place::Work), part(Place::Tail));
+        // The lanes in which the work matters: any of the cases, each of which is all of its comparisons.
+        let mut ones = None;
+        let mut put = |f: &mut Func, o: Op, t: P, l: i64| -> V { let v = mk(f, o, t, l); head.push(v); v };
+        let mut some = None;
+        for case in &s.when {
+            let mut all: Option<V> = None;
+            // The comparisons that are used as they are go first: the others can be taken away from them.
+            let mut each: Vec<(V, bool)> = case.iter().map(|&(c, t)| match tests.get(&c) { Some(test) => (m[&c], t != test.not), None => (fixed[&c], t) }).collect();
+            each.sort_by_key(|e| !e.1);
+            for (k, t) in each {
+                let a = match all { Some(a) => a, None if t => { all = Some(k); continue } None => *ones.get_or_insert_with(|| { let (c, s) = (mk(f, Op::CI(-1), P::I64, 1), mk(f, Op::VSplat(0), P::I64, vf)); f.ops[s as usize] = Op::VSplat(c); f.blocks[pre].ins.extend([c, s]); s }) };
+                all = Some(put(f, if t { Op::VBin(BO::And, a, k) } else { Op::VBin(BO::AndN, k, a) }, P::I64, vf));
+            }
+            let all = all.expect("a case compares something");
+            some = Some(some.map_or(all, |s| put(f, Op::VBin(BO::Or, s, all), P::I64, vf)));
+        }
+        let any = put(f, Op::VAny(some.expect("a condition")), P::Bool, 1);
+        // What the rest reads of the work arrives as a parameter. Without the work it is what it is then known
+        // to be, or, if nothing will read it, whatever is at hand.
+        let read: HashSet<V> = tail.iter().flat_map(|&v| f.ops[v as usize].uses()).chain(round.term.uses()).collect();
+        let over: Vec<V> = work.iter().copied().filter(|v| read.contains(v)).collect();
+        let without: Vec<V> = over.iter().map(|v| *instead.get(v).unwrap_or(&some.unwrap())).collect();
+        let ps: Vec<V> = over.iter().map(|&v| { let (t, l) = (f.ty[v as usize], f.lanes[v as usize]); mk(f, Op::Param, t, l as i64) }).collect();
+        let mut of = |v: V| over.iter().position(|&o| o == v).map_or(v, |k| ps[k]);
+        for &v in &tail { f.ops[v as usize].map(&mut of); }
+        round.term.map(&mut of);
+        let (at, end) = (base + 5, base + 6);
+        apart = vec![Block { params: vec![], ins: work, term: Term::Jmp(end, over.clone()), depth: d }, Block { params: ps, ins: tail, term: round.term, depth: d }];
+        round = Block { params: round.params, ins: head, term: Term::Br(any, at, vec![], end, without), depth: d };
+    }
+    f.blocks.push(round);
     f.blocks.push(Block { params: with(e, &ends), ins: gather, term: Term::Br(ec, h, done.clone(), out_edge, done), depth: d - 1 });
     // Both ways out meet here, with the final values as parameters.
     let last = like(f);
@@ -665,6 +729,7 @@ fn try_loop(f: &mut Func, h: B, min: i64) -> Option<(i64, B)> {
     } }
     let ea = ea.iter().map(|a| to_last(*a)).collect();
     f.blocks.push(Block { params: last, ins: vec![], term: Term::Jmp(*exit, ea), depth: d - 1 });
+    f.blocks.extend(apart);
     if let Some((main, last, _)) = unrolled {
         let j = mk(f, Op::Param, ty, 1);
         let mut ins = vec![];

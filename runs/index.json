@@ -633,6 +633,36 @@
       "how_es": "Un procesador puede trabajar con hasta 32 números en una sola instrucción, pero no si cada uno puede seguir un camino distinto. Ahora el compilador calcula los dos caminos para todos y deja que la condición elija cada resultado. Eso solo es seguro si nada puede salir mal en el camino que no debía ejecutarse, así que antes debe demostrar que todos los elementos que toca existen, sin usar la condición. También estima si el trabajo extra compensa y, si no, deja el bucle como estaba.",
       "compared_with_es": "El mismo compilador antes del cambio, y los mismos bucles en C (gcc y clang) y Rust con sus ajustes normales más altos, con 1.000 elementos y una condición que se cumple en el 0, 1, 10, 50 y 100 % de ellos. Los 19 bucles los elegimos nosotros, como ejemplos de contar, sumar, limitar, copiar y buscar.",
       "faster_where_es": "Con 1.000 elementos, 16 de los 19 bucles van entre 2,7 y 84 veces más rápido que antes. Frente al mejor de C y Rust, seis bucles sobre bytes van entre 1,4 y 18 veces más rápido, y los otros diez entre 0,78 y 1,4 veces. Tres bucles no mejoran. Dos hacen mucho trabajo detrás de la condición, y ahí gcc es hasta 6,7 veces más rápido porque sabe saltarse los grupos que no lo necesitan; el tercero busca la posición del elemento mayor, y nos quedamos entre 0,45 y 0,78 veces el mejor. Con 7 elementos o menos y una condición que casi nunca se cumple, los bucles tardan hasta 1,9 milmillonésimas de segundo más que antes. Todo en una sola máquina compartida."
+    },
+    {
+      "id": "2027-01-01-skip-empty-vectors",
+      "path": "runs/2027-01-01-skip-empty-vectors/",
+      "title": "Skipping the groups that need no work",
+      "date": "2027-01-01 22:52",
+      "verdict": "promising",
+      "milestone": 1,
+      "summary": "A loop that does a lot of work behind an if used to handle its elements one by one. Now it asks once for each group of 4 to 32 elements whether any of them needs the work, and skips the group if not. On data that the processor has not seen before, 25 such loops run 1.2 to 29 times as fast as before, whatever share of the elements needs the work. If the same small array is processed again and again, two of them can take up to 1.4 times as long, and with one element in every four needing the work, up to twice as long.",
+      "model": "claude-opus-5-6 (configured id; the serving model may differ)",
+      "agent": "claude",
+      "host": "cloud-xeon-2.3-2c",
+      "result": "25 loops with much work behind a condition 1.2× to 29× as fast as before on 250,000 elements at every random share, 0.70× to 28× on 1,000 elements repeated; the integer one where gcc was 6.7× ahead is now at 0.57× to 1.08× the best reference, the square roots at 0.59× to 1.51×; the six kernels compile to the same bytes",
+      "baseline": "the compiler at 29c4c0a, and the fastest of gcc, clang and Rust per loop",
+      "closes": [
+        "skip a vector when no element needs the work"
+      ],
+      "opens": [
+        "hand a group with work to the scalar loop",
+        "say how often a condition holds"
+      ],
+      "cost": "not captured",
+      "how": "A processor can work on 4 to 32 numbers with one instruction, but then it does the work for all of them, also if only one in a hundred needs it. The compiler now finds out which part of a loop only matters where the condition holds. Before that part it asks one question for the whole group, and if no element needs the work it jumps to the next group.",
+      "compared_with": "The same compiler before the change, and for nine loops also gcc, clang and Rust at their highest normal settings. We chose the loops ourselves. Each ran on 1,000 elements over and over, which lets the processor learn what comes next, and on 250,000 elements, which does not.",
+      "faster_where": "On 250,000 elements all 25 loops that changed are faster at every share from 0 to 100%, between 1.2 and 29 times. On 1,000 elements repeated, long calculations with square roots of 64-bit numbers take up to 1.4 times as long as before when 10 to 30% of the elements need them. If exactly one in every four elements does, in a regular pattern, loops can take twice as long. Against the best of C and Rust, the five nine-loop examples that changed are between 0.57 and 24 times as fast. In two more, with a medium amount of rare work, gcc is still up to 8 times as fast, because it takes a risk that we do not take. All on one shared machine.",
+      "title_es": "Saltarse los grupos que no necesitan trabajo",
+      "result_es": "Los bucles con mucho trabajo detrás de una condición van entre 1,2 y 29 veces más rápido con datos nuevos; con los mismos datos repetidos, alguno tarda hasta el doble.",
+      "how_es": "Un procesador puede trabajar con entre 4 y 32 números en una sola instrucción, pero entonces hace el trabajo para todos, aunque solo lo necesite uno de cada cien. Ahora el compilador averigua qué parte de un bucle solo importa donde se cumple la condición. Antes de esa parte hace una sola pregunta para todo el grupo y, si ningún elemento necesita el trabajo, salta al grupo siguiente.",
+      "compared_with_es": "El mismo compilador antes del cambio y, en nueve bucles, también gcc, clang y Rust con sus ajustes normales más altos. Los bucles los elegimos nosotros. Cada uno se midió con 1.000 elementos una y otra vez, lo que permite al procesador aprender qué viene después, y con 250.000, lo que no se lo permite.",
+      "faster_where_es": "Con 250.000 elementos, los 25 bucles que cambian son más rápidos con cualquier proporción, del 0 al 100 %, entre 1,2 y 29 veces. Con 1.000 elementos repetidos, los cálculos largos con raíces cuadradas de 64 bits tardan hasta 1,4 veces más que antes cuando los necesita entre el 10 y el 30 % de los elementos. Si los necesita exactamente uno de cada cuatro, en un patrón regular, algunos bucles pueden tardar el doble. Frente al mejor de C y Rust, los cinco ejemplos de nueve que cambian van entre 0,57 y 24 veces su velocidad. En otros dos, con una cantidad media de trabajo poco frecuente, gcc sigue siendo hasta 8 veces más rápido, porque asume un riesgo que nosotros no asumimos. Todo en una sola máquina compartida."
     }
   ]
 }

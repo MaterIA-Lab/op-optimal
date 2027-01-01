@@ -64,6 +64,8 @@ pub enum Op {
     VFold(BO, V),
     /// One 64-bit lane as a scalar.
     VLane(u8, V),
+    /// Whether any bit of a mask is set.
+    VAny(V),
     /// No code. Marks a place that loads and stores behind a branch refer to (`Func::free`). Gone before
     /// the vectoriser runs.
     Here,
@@ -78,13 +80,16 @@ impl Default for Term { fn default() -> Self { Term::None } }
 pub struct Func { pub name: String, pub params: Vec<V>, pub blocks: Vec<Block>, pub ops: Vec<Op>, pub ty: Vec<P>, pub lanes: Vec<u8>, pub ret: Option<P>,
     /// Loads and stores whose index is known to be inside the array at the `Here` they are paired with,
     /// whatever the branches after it decide. They may be done anywhere that `Here` dominates.
-    pub free: std::collections::HashMap<V, V> }
+    pub free: std::collections::HashMap<V, V>,
+    /// Loops, by their block, that are only worth a vector loop if it can jump over the work that no element
+    /// of a vector needs.
+    pub rare: std::collections::HashSet<B> }
 
 impl Op {
     pub fn uses(&self) -> Vec<V> {
         match self {
             Op::Bin(_, a, b) | Op::Cmp(_, a, b) | Op::FCmp(_, a, b) | Op::Load(a, b) | Op::VLoad(a, b) | Op::VBin(_, a, b) | Op::VCmp(_, a, b) | Op::PtrAdd(a, b, _) | Op::OvBin(_, a, b, _) => vec![*a, *b],
-            Op::Un(_, a) | Op::Check(a, _) | Op::VShift(_, a, _) | Op::VUn(_, a) | Op::VSplat(a) | Op::VWide(_, _, a) | Op::VFold(_, a) | Op::VLane(_, a) => vec![*a],
+            Op::Un(_, a) | Op::Check(a, _) | Op::VShift(_, a, _) | Op::VUn(_, a) | Op::VSplat(a) | Op::VWide(_, _, a) | Op::VFold(_, a) | Op::VLane(_, a) | Op::VAny(a) => vec![*a],
             Op::Sel(a, b, c) | Op::Store(_, a, b, c) | Op::VStore(_, a, b, c) | Op::VSel(a, b, c) => vec![*a, *b, *c],
             Op::Call(_, v) | Op::Rt(_, v, _) => v.clone(),
             _ => vec![],
@@ -93,7 +98,7 @@ impl Op {
     pub fn map(&mut self, f: &mut impl FnMut(V) -> V) {
         match self {
             Op::Bin(_, a, b) | Op::Cmp(_, a, b) | Op::FCmp(_, a, b) | Op::Load(a, b) | Op::VLoad(a, b) | Op::VBin(_, a, b) | Op::VCmp(_, a, b) | Op::PtrAdd(a, b, _) | Op::OvBin(_, a, b, _) => { *a = f(*a); *b = f(*b) }
-            Op::Un(_, a) | Op::Check(a, _) | Op::VShift(_, a, _) | Op::VUn(_, a) | Op::VSplat(a) | Op::VWide(_, _, a) | Op::VFold(_, a) | Op::VLane(_, a) => *a = f(*a),
+            Op::Un(_, a) | Op::Check(a, _) | Op::VShift(_, a, _) | Op::VUn(_, a) | Op::VSplat(a) | Op::VWide(_, _, a) | Op::VFold(_, a) | Op::VLane(_, a) | Op::VAny(a) => *a = f(*a),
             Op::Sel(a, b, c) | Op::Store(_, a, b, c) | Op::VStore(_, a, b, c) | Op::VSel(a, b, c) => { *a = f(*a); *b = f(*b); *c = f(*c) }
             Op::Call(_, v) | Op::Rt(_, v, _) => v.iter_mut().for_each(|x| *x = f(*x)),
             _ => {}
@@ -122,7 +127,7 @@ impl Term {
     }
 }
 impl Func {
-    pub fn new(name: &str, ret: Option<P>) -> Func { Func { name: name.into(), params: vec![], blocks: vec![Block::default()], ops: vec![], ty: vec![], lanes: vec![], ret, free: Default::default() } }
+    pub fn new(name: &str, ret: Option<P>) -> Func { Func { name: name.into(), params: vec![], blocks: vec![Block::default()], ops: vec![], ty: vec![], lanes: vec![], ret, free: Default::default(), rare: Default::default() } }
     pub fn val(&mut self, op: Op, ty: P) -> V { self.ops.push(op); self.ty.push(ty); self.lanes.push(1); (self.ops.len() - 1) as V }
     pub fn dump(&self) -> String {
         let mut s = format!("fn {}({:?}) -> {:?}\n", self.name, self.params, self.ret);

@@ -121,6 +121,8 @@ An innermost loop may also carry reductions: variables that every turn combines 
 
 The body of an innermost loop may contain `if`, `else`, `&&`, `||` and `continue`. If computing both sides and choosing between the results makes the loop a vector loop that is estimated to be no slower than its shortest path, the compiler does that ([how and when](notes/design/if-conversion.md)). A side moves in front of its condition only if it cannot be noticed: arithmetic that cannot trap, and loads and stores whose index is proved without using the condition. Such a store writes back the old element where the condition is false. Checks, divisions by a variable and calls never move. A variable that a side adds to, multiplies, or compares for the largest or smallest value is a reduction as above.
 
+A vector loop may jump over the part of its body that matters only where a condition holds, when it holds for no element of the vector ([how and when](notes/design/skip-empty-vectors.md)). This changes speed, never a value.
+
 Chains of `+%`, `&`, `|` or `^` may be computed in another order, because the result is the same in every order. Floating-point operations other than `+~` and `*~` are never reordered ([how](notes/design/scalar-selection.md)).
 
 ## Trust

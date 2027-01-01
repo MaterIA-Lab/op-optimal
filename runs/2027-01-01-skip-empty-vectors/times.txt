@@ -1,0 +1,12 @@
+check geomean 1.005 of 48
+  1.25  1.99 ms  2.48 ms  tests/run/complete_invariant.opt
+  1.22  2.14 ms  2.63 ms  tests/run/same_assignment.opt
+  1.21  2.45 ms  2.96 ms  tests/run/bottom_tested_reduction.opt
+  1.15  5.37 ms  6.18 ms  tests/run/branches.opt
+  1.14  2.45 ms  2.80 ms  bench/kernels/spmv.opt
+build geomean 1.019 of 48
+  1.62  21.27 ms  34.39 ms  tests/run/skip_many_conditions.opt
+  1.29  4.88 ms  6.32 ms  tests/run/regions.opt
+  1.18  38.01 ms  44.93 ms  tests/run/instruction_selection.opt
+  1.15  4.12 ms  4.76 ms  tests/run/endless.opt
+  1.13  6.01 ms  6.82 ms  tests/run/floats.opt

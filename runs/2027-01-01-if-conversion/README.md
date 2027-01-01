@@ -62,6 +62,10 @@ ns per loop, median of 11 interleaved processes, each the best of 15 repetitions
 - **`argmax`** carries the position of the largest element, which is not a sum or an extreme.
 - These loops were written by the author of the change. They show what it does, not how often programs gain.
 
+**Correction, later the same day:** the processor does learn much of these 1,000 elements, because every loop runs over them
+thousands of times. The times "before" are for repeated data; on new data branches cost about twice as much
+([measured](../2027-01-01-skip-empty-vectors/README.md)).
+
 ## When it pays
 
 Chains of 1 to 48 steps behind a condition that holds for 0, 1, 10 and 50% ([`break_even.py`](break_even.py), [final](break_even.txt)). The worst loop that is changed takes 292 ns instead of 269. The [first cost model](break_even_before_window.txt) only counted instructions and let long chains of narrow lanes through at 0.57×; it was found by trying a probability of 0% and longer chains than it had been tuned with.

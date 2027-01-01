@@ -91,9 +91,7 @@ Nothing in the program says how often a condition holds.
 
 ## Not done
 
-- Skipping a vector when its mask is all false (`vptest`). gcc does it, and is 2.3 to 6.7 times as fast as our scalar
-  loop on a long computation behind a condition. It would also remove the guess about how often a condition holds.
-  **The best next step here.**
+- Skipping a vector when its mask is all false: done later the same day ([design](skip-empty-vectors.md)).
 - The position of the largest element (`if a[i] > m { m = a[i]; at = i; }`), and any condition on the counter.
 - `break`, checks (`effects trap`), and divisions by a variable behind a condition.
 - Telling the compiler how often a condition holds.
