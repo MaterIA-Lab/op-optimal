@@ -168,10 +168,55 @@ struct Reduction {
     path: Vec<V>,
 }
 #[derive(Clone, Copy, PartialEq)]
-enum Join {
+pub enum Join {
     Op(BO),
     /// The smaller (`Lt`, `B`) or larger (`Gt`, `A`) value, by this comparison.
     Best(CC),
+}
+
+/// How a carried value `at` of type `t` follows from an earlier one.
+pub enum Link {
+    /// It is the same value modulo 2^bits.
+    Same(V),
+    /// `a op b`, or `a - b` if `minus`. `cond` is the comparison of a smaller or larger value.
+    Join { op: Join, minus: bool, a: V, b: V, cond: Option<V> },
+}
+pub fn link(f: &Func, at: V, t: P) -> Option<Link> {
+    // An operation as wide as the parameter keeps its value modulo 2^bits, whatever the sign.
+    let same = f.ty[at as usize].int() && f.ty[at as usize].size() == t.size();
+    let join = |o: BO, minus: bool, a: V, b: V| Some(Link::Join { op: Join::Op(o), minus, a, b, cond: None });
+    match f.ops[at as usize] {
+        Op::Un(UO::Wrap, a) if same => Some(Link::Same(a)),
+        Op::Bin(o, a, b) => match o {
+            BO::Add | BO::Mul | BO::And | BO::Or | BO::Xor if same => join(o, false, a, b),
+            BO::Sub if same => join(BO::Add, true, a, b),
+            BO::Add32 if t.size() == 4 => join(BO::Add, false, a, b),
+            BO::Sub32 if t.size() == 4 => join(BO::Add, true, a, b),
+            BO::Mul32 if t.size() == 4 => join(BO::Mul, false, a, b),
+            BO::FAddR | BO::FMulR => join(o, false, a, b),
+            _ => None,
+        },
+        Op::Sel(k, x, y) if f.ty[at as usize] == t => {
+            let Op::Cmp(cc, p, q) = f.ops[k as usize] else { return None };
+            let cc = match cc { CC::Lt | CC::Le => CC::Lt, CC::Gt | CC::Ge => CC::Gt, CC::B | CC::Be => CC::B, CC::A | CC::Ae => CC::A, _ => return None };
+            let cc = if (p, q) == (x, y) { cc } else if (p, q) == (y, x) { cc.swap() } else { return None };
+            Some(Link::Join { op: Join::Best(cc), minus: false, a: x, b: y, cond: Some(k) })
+        }
+        _ => None,
+    }
+}
+/// The constant of type `t` that changes nothing when it is combined: -0.0 + x and 1.0 * x are x, for
+/// every x.
+pub fn nothing(op: Join, t: P) -> Option<Op> {
+    Some(match op {
+        Join::Op(BO::FAddR) => Op::CF(if t == P::F32 { 1 << 31 } else { 1 << 63 }),
+        Join::Op(BO::FMulR) => Op::CF(if t == P::F32 { 1f32.to_bits() as u64 } else { 1f64.to_bits() }),
+        Join::Op(BO::Add | BO::Or | BO::Xor) => Op::CI(0),
+        Join::Op(BO::Mul) => Op::CI(1),
+        Join::Op(BO::And) => Op::CI(crate::opt::wrap_to(-1, t)),
+        Join::Best(cc) => Op::CI(if matches!(cc, CC::Gt | CC::A) { t.range().0 } else { t.range().1 } as i64),
+        _ => return None,
+    })
 }
 
 /// Recognises the loop parameter `param`, which the next turn receives as `next`.
@@ -183,34 +228,18 @@ fn reduction(f: &Func, bl: &Block, inside: &HashSet<V>, param: V, next: V) -> Op
     // Whether a value comes from the parameter. Instructions are in order, so one pass is enough.
     let mut from: HashSet<V> = HashSet::from([param]);
     for &v in &bl.ins { if f.ops[v as usize].uses().iter().any(|u| from.contains(u)) { from.insert(v); } }
-    // An operation as wide as the parameter keeps its value modulo 2^bits, whatever the sign.
-    let same = |v: V| f.ty[v as usize].int() && f.ty[v as usize].size() == t.size();
     let (mut op, mut terms, mut path) = (None, vec![], vec![]);
     // `readers`: how many operands read `at` on the way to `next`. Any other reader would see it.
     let (mut at, mut readers) = (next, 1);
     while at != param {
         if !inside.contains(&at) || count(at) != readers { return None; }
         path.push(at); readers = 1;
-        let (join, minus, a, b) = match f.ops[at as usize] {
-            Op::Un(UO::Wrap, a) if same(at) => { at = a; continue }
-            Op::Bin(o, a, b) => match o {
-                BO::Add | BO::Mul | BO::And | BO::Or | BO::Xor if same(at) => (Join::Op(o), false, a, b),
-                BO::Sub if same(at) => (Join::Op(BO::Add), true, a, b),
-                BO::Add32 if t.size() == 4 => (Join::Op(BO::Add), false, a, b),
-                BO::Sub32 if t.size() == 4 => (Join::Op(BO::Add), true, a, b),
-                BO::Mul32 if t.size() == 4 => (Join::Op(BO::Mul), false, a, b),
-                BO::FAddR | BO::FMulR => (Join::Op(o), false, a, b),
-                _ => return None,
-            },
-            Op::Sel(k, x, y) if f.ty[at as usize] == t => {
-                let Op::Cmp(cc, p, q) = f.ops[k as usize] else { return None };
-                if count(k) != 1 || !inside.contains(&k) { return None; }
-                let cc = match cc { CC::Lt | CC::Le => CC::Lt, CC::Gt | CC::Ge => CC::Gt, CC::B | CC::Be => CC::B, CC::A | CC::Ae => CC::A, _ => return None };
-                let cc = if (p, q) == (x, y) { cc } else if (p, q) == (y, x) { cc.swap() } else { return None };
-                path.push(k); readers = 2;
-                (Join::Best(cc), false, x, y)
+        let (join, minus, a, b) = match link(f, at, t)? {
+            Link::Same(a) => { at = a; continue }
+            Link::Join { op, minus, a, b, cond } => {
+                if let Some(k) = cond { if count(k) != 1 || !inside.contains(&k) { return None; } path.push(k); readers = 2; }
+                (op, minus, a, b)
             }
-            _ => return None,
         };
         if op.is_some_and(|o| o != join) { return None; }
         op = Some(join);
@@ -252,9 +281,8 @@ fn partial(f: &Func, r: &Reduction, lane: i64, plan: &HashMap<V, Plan>, inside: 
     let same = || r.terms.iter().map(|&(m, x)| (m, Entry::Same(x))).collect();
     if t.float() {
         let Join::Op(op) = r.op else { return None };
-        // -0.0 + x and 1.0 * x are x, for every x.
-        let one = match (op, lane) { (BO::FAddR, 4) => 1 << 31, (BO::FAddR, _) => 1 << 63, (_, 4) => 1f32.to_bits() as u64, _ => 1f64.to_bits() };
-        return (t.size() == lane).then(|| Partial { op, wide: lane, ty: t, neutral: Op::CF(one), entries: same() });
+        let neutral = nothing(r.op, t)?;
+        return (t.size() == lane).then(|| Partial { op, wide: lane, ty: t, neutral, entries: same() });
     }
     let every = |sign: bool, memo: &mut HashMap<V, Range>| r.terms.iter().all(|&(_, x)| whole(f, x, lane, sign, memo));
     match r.op {
