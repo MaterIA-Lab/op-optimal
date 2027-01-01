@@ -193,6 +193,7 @@ class Gen:
             if r.random() < .15: return s.narrow(ind)
             if r.random() < .15: return s.recur(ind)
             if r.random() < .2: return s.total(ind)
+            if r.random() < .2: return s.branchy(ind)
             if r.random() < .2: return s.late(ind) if r.random() < .5 else s.mixer(ind)
             if r.random() < .2: return s.chain(ind)
             if q < .12: return s.fixed(ind)
@@ -660,6 +661,122 @@ class Gen:
                 for _, _, data in arrays: y = (y * 1000003 + (int(fbits(data[k])) if fl else data[k])) % (1 << 64)
             e["out"].append(str(y))
         return text, g
+    def branchy(s, ind):
+        """Loops whose body is a tree of `if`s: sums, counts, extremes and stores behind conditions joined with
+        `&&`, `||` and `!`, kept in a `bool`, or the same in every turn; `continue`; values that only fit
+        their type where the condition holds; comparisons with NaN. Both sides may be computed at once."""
+        import operator as O
+        r = s.r; p = "    " * ind; v, z, h, limit, fixed = (s.name() for _ in range(5)); N = 600; fl = r.random() < .3; cells = {}; arrays, head = [], ""
+        ft = r.choice(["f32", "f64"]); nan = fl and r.random() < .4; few = r.choice([["u8"], ["i32"], ["u8", "i16", "i32"], list(T)])
+        for _ in range(3):
+            n = s.name(); t = ft if fl else r.choice(few); m, a, sh = r.randrange(1, 1 << 30) | 1, r.randrange(1 << 20), r.choice([0, 0, 3, 7, 11])
+            if fl: text, data = f"{t}((z * {m % 97 + 1} + {a % 50}) % 41 - 20)", [float((k * (m % 97 + 1) + a % 50) % 41 - 20) for k in range(N)]
+            else: text, data = f"{t}%((z * {m} + {a}) >> {sh})", [wrap((k * m + a) >> sh, t) for k in range(N)]
+            head += f"{p}    let {n} = alloc [{t}; {N}];\n{p}    for z in 0..{N} {{ {n}[z] = {text}; }}\n"
+            if nan:
+                at = r.randrange(0, 90); head += f"{p}    for z in 0..50 {{ {n}[z * 10 + {at}] = {t}(0.0) / {t}(0.0); }}\n"
+                for k in range(50): data[k * 10 + at] = math.nan
+            elif not fl and r.random() < .5:
+                at, c = r.randrange(0, 500), r.choice(T[t])
+                for k in range(at, at + 20): data[k] = c
+                head += f"{p}    for z in {at}..{at + 20} {{ {n}[z] = {c}; }}\n"
+            arrays.append((n, t, data))
+        # Most loops write to an array that they do not read, as most real ones do: others often stay scalar.
+        calm = r.random() < .7; reads, writes = (arrays[:2], arrays[2:]) if calm else (arrays, arrays)
+        known, accs = [], []
+        ops = {"<": O.lt, "<=": O.le, ">": O.gt, ">=": O.ge, "==": O.eq, "!=": O.ne}
+        def value(d):
+            """An expression of the element type of floats, or of some integer type."""
+            if fl:
+                n, t, data = r.choice(reads); o = r.choice([0, 0, 0, 0, 1, 2]); k = r.random(); a, f = f"{n}[{v} + {o}]", lambda i, data=data, o=o: data[i + o]
+                if k < .7: return a, f, t
+                if k < .8: c = r.choice([0.0, 1.0, 5.0]); return f"{t}({c})", lambda i, c=c: c, t
+                return f"({a} * {t}(-1.0))", lambda i, f=f: f(i) * -1.0, t
+            W = r.choice(["i32", "i32", "u32", "i64", r.choice(reads)[1]]); ks = [k[:3] for k in known if k[3] == W]; r.shuffle(ks)
+            a, f, _ = s.narrow_expr(W, v, d, reads, ks); return a, f, W
+        def cond(d):
+            k = r.random()
+            if d and k < .35:
+                (a, f), (b, g) = cond(d - 1), cond(d - 1)
+                return (f"({a} && {b})", lambda i: f(i) and g(i)) if r.random() < .5 else (f"({a} || {b})", lambda i: f(i) or g(i))
+            if k < .42: a, f = cond(0); return f"!({a})", lambda i: not f(i)
+            if k < .47: return fixed, lambda i: cells[fixed]
+            if k < .50 and not calm: m = r.randint(2, 4); return f"{v} % {m} == 1", lambda i: i % m == 1
+            o = r.choice(list(ops))
+            if fl:
+                (a, f, t), (b, g, _) = value(0), value(0); c = float(r.randint(-20, 20))
+                if r.random() < .6: b, g = f"{t}({'-' if c < 0 else ''}{abs(c)!r})", lambda i: c
+                return f"{a} {o} {b}", lambda i: ops[o](f(i), g(i))
+            n, t, data = r.choice(reads); q = r.choice([0, 0, 0, 1]); a, f = f"{n}[{v} + {q}]", lambda i: data[i + q]; lo, hi = T[t]; c = r.choice([lo, hi, 0, 1, data[7], data[300], r.choice(data), r.choice(data)])
+            if r.random() < .6: return f"{a} {o} {t}({c})", lambda i: ops[o](f(i), c)
+            a, f, W = value(r.choice([0, 1])); w = r.choice(data); c = max(T[W][0], min(T[W][1], w)); return f"{a} {o} {W}({c})", lambda i: ops[o](f(i), c)
+        def act():
+            k = r.random()
+            if k < .6:
+                x, t, o, do = r.choice(accs); a, f, W = value(r.choice([0, 0, 1]))
+                if not fl and W != t: a, f = f"{t}%({a})", lambda i, f=f: wrap(f(i), t)
+                if r.random() < .25 and o in ("+%", "-%"): a, f = f"{t}(1)", lambda i: 1
+                if o in ("min", "max") and r.random() < .5:
+                    w = s.name(); c = "<" if o == "min" else ">"; text = f"let {w} = {a}; if {w} {c} {x} {{ {x} = {w}; }}"
+                else: text = f"{x} = {o}({x}, {a});" if o in ("min", "max") else f"{x} = {x} {o} ({a});"
+                def step(i): cells[x] = do(cells[x], f(i))
+                return text, step
+            n, t, data = r.choice(writes); a, f, W = value(r.choice([0, 1, 1])); q = 0 if calm or r.random() < .95 else 1
+            if not fl and W != t: a, f = f"{t}%({a})", lambda i, f=f: wrap(f(i), t)
+            def put(i): data[i + q] = f(i)
+            return f"{n}[{v} + {q}] = {a};", put
+        def tree(d):
+            out, fs = [], []; old = len(known)
+            for _ in range(r.choice([1, 1, 2, 2, 3])):
+                k = r.random()
+                if d and k < .6:
+                    c, fc = cond(r.choice([0, 0, 1, 2]))
+                    if r.random() < .15: b = s.name(); out.append(f"let {b} = {c};"); fs.append(lambda i, b=b, fc=fc: cells.__setitem__(b, fc(i))); c, fc = b, lambda i, b=b: cells[b]
+                    a, fa = tree(d - 1); b, fb = tree(d - 1) if r.random() < .4 else ("", None); stop = not fb and r.random() < .15
+                    out.append(f"if {c} {{ {a}{' continue;' if stop else ''} }}" + (f" else {{ {b} }}" if fb else ""))
+                    def g(i, fc=fc, fa=fa, fb=fb, stop=stop):
+                        if fc(i):
+                            fa(i)
+                            if stop: raise Cont()
+                        elif fb: fb(i)
+                    fs.append(g)
+                elif d and k < .7 and not fl:
+                    # `y` only fits its type because of the condition.
+                    n, t, data = r.choice(reads); x, y = s.name(), s.name(); lo, hi = T[t]; c = r.randint(1, min(100, hi)); up = r.random() < .5
+                    known.append((y, lambda i, y=y: cells[y], (lo + c, hi) if up else (lo, hi - c), t)); a, fa = tree(d - 1); known.pop()
+                    out.append(f"let {x} = {n}[{v}]; if {x} {'<=' if up else '>='} {hi - c if up else lo + c} {{ let {y} = {x} {'+' if up else '-'} {c}; {a} }}")
+                    def g(i, y=y, data=data, lo=lo, hi=hi, c=c, up=up, fa=fa):
+                        x = data[i]
+                        if x <= hi - c if up else x >= lo + c: cells[y] = x + c if up else x - c; fa(i)
+                    fs.append(g)
+                else: a, f = act(); out.append(a); fs.append(f)
+            def run(i):
+                for f in fs: f(i)
+            return " ".join(out), run
+        setup, tail = "", ""; show = lambda x, t: f"if {x} != {x} {{ print(_, \"nan\"); }} else {{ print_u64(bits(f64({x}))); }}" if fl else f"print_u64(u64({x}));" if t[0] == "u" else f"print_i64(i64({x}));"
+        first = {}
+        for _ in range(r.choice([1, 1, 2])):
+            x = s.name(); t = ft if fl else r.choice(["i64", "i64", "u64", "i32", "u32", r.choice(arrays)[1]]); o = "+~" if fl else r.choice(["+%", "+%", "+%", "-%", "&", "|", "^", "*%", "max", "max", "min"]); c = r.choice([0.0, 3.0]) if fl else r.choice([0, 1, 3, T[t][0], T[t][1]])
+            do = {"+~": O.add, "+%": lambda a, b, t=t: wrap(a + b, t), "-%": lambda a, b, t=t: wrap(a - b, t), "*%": lambda a, b, t=t: wrap(a * b, t), "&": O.and_, "|": O.or_, "^": O.xor, "max": max, "min": min}[o]
+            accs.append((x, t, o, do)); first[x] = c; setup += f"{p}    var {x}: {t} = {t}({c});\n"; tail += f"{p}    {show(x, t)} newline();\n"
+        j, k, c = r.randrange(64), r.choice([1, 1, 9, 10]), r.randrange(0, 40); lo = r.choice([0, 0, 1, r.randrange(0, 40)]); jj = r.randrange(64); body, run = tree(r.choice([1, 2, 2]))
+        look = lambda n: f"select({n}[z] != {n}[z], 0, bits(f64({n}[z])))" if fl else f"u64%({n}[z])"
+        tail += f"{p}    var {h}: u64 = 0;\n{p}    for z in 0..{N} {{ " + " ".join(f"{h} = {h} *% 1000003 +% {look(n)};" for n, *_ in arrays) + f" }}\n{p}    print_u64({h}); newline();\n"
+        text = (f"{p}region {{\n{head}{p}    let {limit}: i64{{0..598}} = (knob[{j}] * {k} + {c}) % 598;\n{p}    let {fixed} = knob[{jj}] > 31;\n{setup}"
+                f"{p}    for {v} in {lo}..{limit} {{ {body} }}\n{tail}{p}}}")
+        start = [list(a[2]) for a in arrays]
+        def g(e):
+            for (_, _, data), d in zip(arrays, start): data[:] = d
+            cells.update(first); cells[fixed] = e["knob"][jj] > 31
+            for i in range(lo, (e["knob"][j] * k + c) % 598):
+                try: run(i)
+                except Cont: pass
+            e["out"] += [("nan" if cells[x] != cells[x] else fbits(cells[x])) if fl else str(cells[x]) for x, *_ in accs]
+            y = 0
+            for q in range(N):
+                for _, _, data in arrays: y = (y * 1000003 + ((0 if data[q] != data[q] else int(fbits(data[q]))) if fl else data[q])) % (1 << 64)
+            e["out"].append(str(y))
+        return text, g
     def recur(s, ind):
         """Loops that load what an earlier turn loaded or stored: several offsets of the same arrays,
         stores that run always, sometimes or twice, steps other than 1, and ways out half way."""
@@ -876,9 +993,9 @@ def one(seed):
     src, out, rc = Gen(seed).program()
     with tempfile.TemporaryDirectory() as d:
         f = os.path.join(d, "f.opt"); open(f, "w").write(src)
-        # Second build: values placed at random, to reach register and spill combinations that
-        # ordinary allocation rarely produces.
-        for extra in ([], [f"--stress-alloc={seed + 1}"]):
+        # Second build: values placed at random, to reach register and spill combinations that ordinary
+        # allocation rarely produces, and every branch of a loop flattened that can be.
+        for extra in ([], [f"--stress-alloc={seed + 1}", "--all-branches"]):
             how = " ".join(["", *extra])
             try:
                 c = subprocess.run([OPT, "build", f, "-o", f[:-4], *extra], capture_output=True, text=True, timeout=60)

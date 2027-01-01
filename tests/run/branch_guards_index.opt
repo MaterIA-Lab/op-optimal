@@ -1,0 +1,40 @@
+//! out: 45 6 0 0
+// `b[far + i]` is inside `b` only where `x > limit`: with `far` this large, any other turn would read or
+// write far outside the memory of the program. The loop is otherwise one that is computed without branches.
+fn read(n: i64, m: i64, far: i64, limit: i64, a: &[i64{0..m}; n], b: &[i64; m]) -> i64 requires 0 <= far, far + n <= limit, limit <= 4611686018427387904 {
+    var s: i64 = 0;
+    for i in 0..n { let x = a[i]; if x > limit { s = s +% b[far + i]; } }
+    return s;
+}
+fn write(n: i64, m: i64, far: i64, limit: i64, a: &[i64{0..m}; n], b: &mut [i64; m]) requires 0 <= far, far + n <= limit, limit <= 4611686018427387904 {
+    for i in 0..n { let x = a[i]; if x > limit { b[far + i] = x; } }
+}
+// The index is cut to its type: behind the condition that changes nothing, anywhere else it may.
+fn cut(n: i64{0..101}, far: i32{0..2000000000}, a: &[i32; n], b: &[i32; 100]) -> i64 {
+    var s: i64 = 0;
+    for i in 0..n { if a[i] > 5 && far < 50 { let j = far +% 1; if j > 0 && j < 100 { s = s +% i64(b[j]); } } }
+    return s;
+}
+// A function whose own branch is free in it, called where the call itself depends on a condition.
+fn pick(m: i64, b: &[i64; m], at: i64{0..m}, x: i64) -> i64 { if x > 3 { return b[at]; } return 0; }
+fn called(n: i64, m: i64, far: i64, limit: i64, a: &[i64{0..m}; n], b: &[i64; m]) -> i64 requires 0 <= far, far + n <= limit, limit <= 4611686018427387904 {
+    var s: i64 = 0;
+    for i in 0..n { let x = a[i]; if x > limit { s = s +% pick(m, &b, far + i, x); } }
+    return s;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i64{0..100}; 100]; let b = alloc [i64; 100]; let knob = alloc [i64{0..3000000000000000}; 1]; let c = alloc [i32; 100]; let e = alloc [i32; 100]; let k = alloc [i32{0..2000000000}; 1];
+        for i in 0..100 { a[i] = i; b[i] = i; c[i] = i32(i); e[i] = 1; }
+        // Near: some turns read. `a[i] > 90` for the last nine.
+        let near = alloc [i64{0..100}; 10];
+        for i in 0..10 { near[i] = 99; }
+        print_i64(read(_, _, 0, 10, &near, &b)); print(_, " ");
+        write(_, _, 0, 10, &near, &mut b); knob[0] = 2999999999999999; k[0] = 1999999999;
+        print_i64(b[9] -% 93); print(_, " ");
+        let s = read(_, _, knob[0], 3000000000000100, &a, &b) +% called(_, _, knob[0], 3000000000000100, &a, &b) +% cut(_, k[0], &c, &e);
+        write(_, _, knob[0], 3000000000000100, &a, &mut b);
+        print_i64(s); print(_, " "); print_i64(b[50] -% 50); newline();
+    }
+    return 0;
+}

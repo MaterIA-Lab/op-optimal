@@ -13,6 +13,7 @@ const HELP: &str = "optimal: compiler for the Optimal language (stage 0)
 
   --no-vec   disable the loop vectoriser (for measurements and for finding compiler bugs)
   --stress-alloc=N   place values in registers and memory at random, from seed N (for finding compiler bugs)
+  --all-branches     compute both sides of every `if` in a loop where that is safe, even if it is slower (for finding compiler bugs)
 ";
 fn js(s: &str) -> String { let mut o = String::from("\""); for c in s.chars() { match c { '"' => o += "\\\"", '\\' => o += "\\\\", '\n' => o += "\\n", c if (c as u32) < 32 => o += &format!("\\u{:04x}", c as u32), c => o.push(c) } } o + "\"" }
 
@@ -48,7 +49,8 @@ fn main() {
     let Some(main) = main else { fail(file, &[Diag { code: "E-MAIN", pos: ast::Pos { line: 1, col: 1 }, msg: "no `main` function".into(), notes: vec![] }], json) };
     let mf = &prog.fns[main];
     if !mf.params.is_empty() || !mf.requires.is_empty() || mf.ret.as_ref().is_none_or(|t| t.p != ast::P::I32) { fail(file, &[Diag { code: "E-MAIN", pos: mf.pos, msg: "`main` must be `fn main() -> i32` without `requires`".into(), notes: vec![] }], json); }
-    opt::run(&mut m.fns, !args.iter().any(|a| a == "--no-vec"));
+    let has = |o: &str| args.iter().any(|a| a == o);
+    opt::run(&mut m.fns, !has("--no-vec"), has("--all-branches"));
     if cmd == "ir" { for f in &m.fns { if !matches!(f.blocks[0].term, ir::Term::Dead) { print!("{}", f.dump()); } } return; }
     let msgs: Vec<String> = m.traps.iter().map(|t| format!("trap: {} failed at {}:{}:{}\n", t.what, if t.std { "std/core.opt" } else { file }, t.pos.line, t.pos.col)).collect();
     let stress = args.iter().find_map(|a| a.strip_prefix("--stress-alloc=")).map_or(0, |n| n.parse().unwrap_or_else(|_| { eprint!("{HELP}"); exit(2) }));

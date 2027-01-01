@@ -3,13 +3,14 @@
 use crate::ir::*;
 use std::collections::{HashMap, HashSet};
 
-pub fn run(fns: &mut Vec<Func>, vectorise: bool) {
+/// `all`: turn every branch that can be into a selection, also where that is slower.
+pub fn run(fns: &mut Vec<Func>, vectorise: bool, all: bool) {
     for f in fns.iter_mut() { clean(f); }
     inline(fns);
     for f in fns.iter_mut() {
         for _ in 0..3 { clean(f); split_addr(f); gvn(f); licm(f); }
         clean(f); gvn(f); clean(f);
-        if vectorise { crate::flatten::run(f, |f| { clean(f); split_addr(f); gvn(f); licm(f); clean(f); gvn(f); clean(f); }); }
+        if vectorise || all { crate::flatten::run(f, all, |f| { clean(f); split_addr(f); gvn(f); licm(f); clean(f); gvn(f); clean(f); }); }
         crate::flatten::unmark(f);
         clean(f); gvn(f); clean(f);
         // The guards the vectoriser adds are often constant.

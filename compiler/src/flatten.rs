@@ -10,7 +10,7 @@
 //! - A store under the same rule becomes "load, choose, store". Arrays belong to one thread.
 //! - Checks, calls and anything with an effect never move; such a loop is left alone.
 use crate::ir::*;
-use crate::opt::{dominates, idoms, loops, preds, rewrite, root, rpo};
+use crate::opt::{dominates, idoms, loops, preds, preheader, rewrite, root, rpo};
 use crate::vec::{self, Join, Link};
 use std::collections::{HashMap, HashSet};
 
@@ -19,18 +19,20 @@ const COPIES: usize = 48;
 /// Values that one loop may need to be rewritten as a sum of choices.
 const PIECES: usize = 400;
 
-/// `tidy` cleans up a function after its branches are gone.
-pub fn run(f: &mut Func, tidy: impl Fn(&mut Func)) {
-    for (h, _) in loops(f) {
-        // Another loop may have changed the blocks.
-        let all = loops(f);
-        let Some((_, body)) = all.iter().find(|l| l.0 == h) else { continue };
-        if body.len() == 1 || all.iter().any(|(i, _)| *i != h && body.contains(i)) { continue; }
+/// `tidy` cleans up a function after its branches are gone. `all` takes every branch that can be taken,
+/// also where that is slower: it is for finding compiler bugs.
+pub fn run(f: &mut Func, all: bool, tidy: impl Fn(&mut Func)) {
+    let mut list = loops(f);
+    for at in 0..list.len() {
+        let (h, body) = list[at].clone();
+        if body.len() == 1 || list.iter().any(|(i, _)| *i != h && body.contains(i)) { continue; }
         let stays = |&v: &V| matches!(f.ops[v as usize], Op::Call(..) | Op::Rt(..) | Op::Check(..) | Op::OvBin(..));
         if body.iter().any(|&b| f.blocks[b].ins.iter().any(stays)) { continue; }
+        let before = preheader(f, &mut list, at);
+        let Some(alone) = Alone::new(f, h, &body) else { continue };
         let flat = |mut g: Func| -> Option<Func> {
             if !straighten(&mut g, h, body.clone()) { return None; }
-            // The marks of this loop have served. Those of others stay.
+            // The marks have served.
             let ins = std::mem::take(&mut g.blocks[h].ins);
             g.blocks[h].ins = ins.into_iter().filter(|&v| g.ops[v as usize] != Op::Here).collect();
             tidy(&mut g);
@@ -40,18 +42,77 @@ pub fn run(f: &mut Func, tidy: impl Fn(&mut Func)) {
             overwritten(&mut g, h);
             Some(g)
         };
-        let Some(g) = flat(f.clone()) else { continue };
-        let Some((lane, turns)) = vec::fits(&g, h) else { continue };
-        let all: f64 = g.blocks[h].ins.iter().map(|&v| cycles(&g, v, Some(lane))).sum();
+        let Some(mut g) = flat(alone.f.clone()) else { continue };
         let least = shortest(f, h, &body);
-        if all * lane as f64 / 32.0 > WORSE * least { continue; }
-        // The turns left over are done one by one. If that would cost much more than the branches did,
-        // they keep the branches.
-        let one: f64 = g.blocks[h].ins.iter().map(|&v| cycles(&g, v, None)).sum();
-        if one <= least + SPARE { *f = g; continue; }
-        let mut g = f.clone();
-        if !split(&mut g, h, &body, turns) { continue; }
-        if let Some(g) = flat(g) { if vec::fits(&g, h).is_some() { *f = g; } }
+        let fits = vec::fits(&g, h);
+        match fits {
+            Some((lane, turns)) => {
+                let wide: f64 = g.blocks[h].ins.iter().map(|&v| cycles(&g, v, Some(lane))).sum();
+                if !all && wide * lane as f64 / 32.0 > WORSE * least { continue; }
+                // The turns left over are done one by one. If that would cost much more than the branches
+                // did, they keep the branches.
+                let one: f64 = g.blocks[h].ins.iter().map(|&v| cycles(&g, v, None)).sum();
+                if one > least + SPARE {
+                    let mut two = alone.f.clone();
+                    if !split(&mut two, h, &body, turns) { continue; }
+                    match flat(two) { Some(two) if vec::fits(&two, h).is_some() => g = two, _ => continue }
+                }
+            }
+            None => if !all { continue; }
+        }
+        alone.put_back(f, g, before, &body);
+    }
+}
+
+/// A loop taken out of its function, so that a trial costs what the loop is long and not what the
+/// function is. Block 0 leads to it. Behind it, one block reads what the rest of the function reads.
+struct Alone { f: Func, exit: B, args: Vec<V>, live: Vec<V> }
+impl Alone {
+    fn new(f: &Func, h: B, body: &HashSet<B>) -> Option<Alone> {
+        // One way out, at the end of a turn.
+        let outs: Vec<(B, Vec<V>)> = body.iter().flat_map(|&b| f.blocks[b].term.succ()).filter(|(s, _)| !body.contains(s)).map(|(s, a)| (s, a.clone())).collect();
+        let [(exit, args)] = &outs[..] else { return None };
+        let made: HashSet<V> = body.iter().flat_map(|&b| f.blocks[b].params.iter().chain(&f.blocks[b].ins)).copied().collect();
+        let mut live = args.clone();
+        for (b, o) in f.blocks.iter().enumerate() { if !body.contains(&b) { live.extend(o.term.uses()); for &v in &o.ins { live.extend(f.ops[v as usize].uses()); } } }
+        live.retain(|v| made.contains(v)); live.sort(); live.dedup();
+        let blocks = f.blocks.iter().enumerate().map(|(b, o)| if body.contains(&b) { o.clone() } else { Block::default() }).collect();
+        let mut g = Func { name: f.name.clone(), params: vec![], blocks, ops: f.ops.clone(), ty: f.ty.clone(), lanes: f.lanes.clone(), ret: None, free: f.free.clone() };
+        // What the loop starts with is unknown here, and replaced in `put_back`.
+        let first: Vec<V> = f.blocks[h].params.iter().map(|&p| g.val(Op::Param, f.ty[p as usize])).collect();
+        g.params = first.clone();
+        let depth = f.blocks[h].depth.saturating_sub(1);
+        g.blocks[0] = Block { params: vec![], ins: vec![], term: Term::Jmp(h, first), depth };
+        let out = g.blocks.len();
+        let ps: Vec<V> = live.iter().map(|&v| g.val(Op::Param, f.ty[v as usize])).collect();
+        // A call to no function keeps the values alive.
+        let read = g.val(Op::Call(usize::MAX, ps.clone()), P::Bool);
+        g.blocks.push(Block { params: ps, ins: vec![read], term: Term::Ret(None), depth });
+        for &b in body { match &mut g.blocks[b].term { Term::Jmp(s, a) => if s == exit { *s = out; *a = live.clone(); }, Term::Br(_, s, a, e, ea) => { if s == exit { *s = out; *a = live.clone(); } if e == exit { *e = out; *ea = live.clone(); } } _ => {} } }
+        Some(Alone { f: g, exit: *exit, args: args.clone(), live })
+    }
+    /// Puts the changed loop `g` in place of the blocks `body` of `f`, which are entered from `before`.
+    fn put_back(self, f: &mut Func, mut g: Func, before: B, body: &HashSet<B>) {
+        let Term::Jmp(_, start) = f.blocks[before].term.clone() else { unreachable!("a preheader only leads to its loop") };
+        let begin = g.params.iter().copied().zip(start).collect();
+        rewrite(&mut g, &begin);
+        let base = f.blocks.len();
+        // The block `out` may have become the end of another one.
+        let end = (0..g.blocks.len()).find(|&b| matches!(g.blocks[b].term, Term::Ret(_))).expect("a way out");
+        let Op::Call(_, now) = g.ops[g.blocks[end].ins.pop().unwrap() as usize].clone() else { unreachable!() };
+        let now: HashMap<V, V> = self.live.into_iter().zip(now).collect();
+        let mut of = |v: V| *now.get(&v).unwrap_or(&v);
+        g.blocks[end].term = Term::Jmp(self.exit, self.args.into_iter().map(&mut of).collect());
+        // The passes may have changed instructions outside that they knew nothing about: keep the old ones.
+        for b in (0..base).filter(|b| !body.contains(b)) {
+            for &v in &f.blocks[b].ins { let mut o = f.ops[v as usize].clone(); o.map(&mut of); g.ops[v as usize] = o; }
+            f.blocks[b].term.map(&mut of);
+        }
+        (f.ops, f.ty, f.lanes, f.free) = (g.ops, g.ty, g.lanes, g.free);
+        let first = std::mem::take(&mut g.blocks[0]);
+        f.blocks[before].ins.extend(first.ins);
+        f.blocks[before].term = first.term;
+        for (b, o) in g.blocks.into_iter().enumerate() { if b >= base { f.blocks.push(o); } else if body.contains(&b) { f.blocks[b] = o; } }
     }
 }
 
