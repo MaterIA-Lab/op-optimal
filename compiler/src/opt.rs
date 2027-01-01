@@ -15,7 +15,7 @@ pub fn run(fns: &mut Vec<Func>, vectorise: bool, all: bool) {
         clean(f); gvn(f); clean(f);
         // The guards the vectoriser adds are often constant.
         let mut rest = vec![];
-        if vectorise { rest = crate::vec::run(f); clean(f); gvn(f); clean(f); }
+        if vectorise { rest = crate::vec::run(f, all); clean(f); gvn(f); clean(f); }
         crate::carry::run(f, &rest); clean(f);
         crate::chains::run(f); clean(f);
     }

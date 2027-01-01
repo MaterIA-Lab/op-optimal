@@ -677,9 +677,10 @@ class Gen:
                 at = r.randrange(0, 90); head += f"{p}    for z in 0..50 {{ {n}[z * 10 + {at}] = {t}(0.0) / {t}(0.0); }}\n"
                 for k in range(50): data[k * 10 + at] = math.nan
             elif not fl and r.random() < .5:
-                at, c = r.randrange(0, 500), r.choice(T[t])
-                for k in range(at, at + 20): data[k] = c
-                head += f"{p}    for z in {at}..{at + 20} {{ {n}[z] = {c}; }}\n"
+                # Long runs leave many vectors in which a condition holds nowhere, or everywhere.
+                w = r.choice([20, 20, 150, 400]); at, c = r.randrange(0, N - w), r.choice(T[t])
+                for k in range(at, at + w): data[k] = c
+                head += f"{p}    for z in {at}..{at + w} {{ {n}[z] = {c}; }}\n"
             arrays.append((n, t, data))
         # Most loops write to an array that they do not read, as most real ones do: others often stay scalar.
         calm = r.random() < .7; reads, writes = (arrays[:2], arrays[2:]) if calm else (arrays, arrays)

@@ -1,5 +1,5 @@
 //! Command line driver. Every command has a machine-readable form (`--json`).
-mod ast; mod carry; mod cases; mod chains; mod elf; mod flatten; mod ir; mod kernel; mod opt; mod parse; mod prove; mod regcheck; mod sema; mod vec; mod x64;
+mod ast; mod carry; mod cases; mod chains; mod elf; mod flatten; mod ir; mod kernel; mod opt; mod parse; mod prove; mod regcheck; mod sema; mod skip; mod vec; mod x64;
 use ast::Diag;
 use std::process::exit;
 
