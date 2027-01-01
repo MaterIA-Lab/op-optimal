@@ -1,0 +1,21 @@
+//! out: 2: 40 50 30 
+// Writes the items starting at `start` and returns the next write position.
+fn push_all(n: i64{1..}, ring: &mut [i32; n], start: i64{0..n}, k: i64, items: &[i32; k]) -> i64{0..n} {
+    var at: i64{0..n} = start;
+    for i in 0..k {
+        ring[at] = items[i];
+        if at + 1 == n { at = 0; } else { at = at + 1; }
+    }
+    return at;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let ring = alloc [i32; 3];
+        let items = alloc [i32; 5];
+        for i in 0..5 { items[i] = i32(i + 1) * 10; }
+        print_i64(push_all(_, &mut ring, 0, _, &items)); print(_, ": ");
+        for i in 0..3 { print_i64(i64(ring[i])); print(_, " "); }
+        newline();
+    }
+    return 0;
+}

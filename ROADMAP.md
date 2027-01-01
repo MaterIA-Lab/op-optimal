@@ -34,9 +34,10 @@ Order by the measured gap to the fastest of gcc, clang and Rust (owner's priorit
 7. **PolyBench/C, STREAM and AES-GCM** ports.
 8. **Data structures of C and Rust.** List what their programs rely on (structs, enums with data, slices, growable arrays, hash maps), then decide for each: copy it, or improve it with facts C and Rust cannot state. Structs come first (milestone 3).
 9. **Review the syntax and the commands for AI use.** Write a set of programs with fresh agents that only read SPEC.md, count the mistakes by cause, and fix the most common causes. Known suspects: `%` means remainder, wrapping (`+%`) and wrapping conversion (`i32%(x)`); a space decides whether `{` opens a range or a block. Found while writing the [guide](docs/guide.md), 2026-12-31:
-   - A fact that holds on both sides of an `if` is lost after it, so `if p { count = count + 1; }` breaks a loop invariant that is true. An ordinary program should not need `select` for this.
-   - An `E-PROOF` note uses one name for the values before and after an assignment, so it can say "needed: count >= 0" and "known: count >= 0" at once.
+   - Done (2027-01-01): **what is known after a branch** ([design](notes/design/facts-after-branches.md)). Of 24 programs by a fresh agent, 11 correct ones were rejected because facts were lost after an `if`; now all 11 are accepted. Messages name the case that fails and tell earlier values of a variable apart.
+   - Left from those 24 programs: three forgot `effects alloc`, which `print_i64` needs. A condition on an array element (`if a[i] < n { b[a[i]] = 1; }`) still teaches nothing: the element needs a name.
    - Mistakes made while writing tests, 2027-01-01: `u64(a[i])` of an `i32` whose sign is not known, and `a[3] + 90` that could overflow. Both were reported clearly.
+   - **An `if` in a loop should cost what `select` costs.** Counting with `if a[i] > k { c = c + 1; }` takes about 755 ns per 1,000 elements and with `select` 93 ns (`cloud-xeon-2.3-2c`), because a loop with an `if` is not vectorised. Now that the `if` is accepted, agents will write it. Turn branches that only assign values safe to compute into selections, as a general rule. Worth doing before item 5.
 10. **Tools for agents, first version:** see idea 4 in [notes/ideas.md](notes/ideas.md). It pays for itself early, because the speed work above needs the same measurements.
 11. **Compile time.** An expression of 1,000 terms with 2,000 loads takes 18 s to build (before and after the 2026-12-31 selection work). Find which step is quadratic.
 

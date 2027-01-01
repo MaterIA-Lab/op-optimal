@@ -70,6 +70,15 @@ Every index, exact operation, conversion, division, shift, range type, call prec
 - `check e;`: a run-time check that becomes a fact. Needs `trap`.
 - `prove e;`: must be proved at compile time. Never generates code.
 
+**After a branch.** What is known after an `if` is what holds on every path that reaches that point. The proof looks at each path by itself, with the values and the facts it left ([how](notes/design/facts-after-branches.md)). The same goes for:
+
+- `select`, `min` and `max`: the result is one of the two values, under the condition that chooses it.
+- The end of a loop: the condition is false (or a `for` reached its upper bound, or had no turns) and the invariants hold; or the loop ended at one of its `break`s, with what was known there.
+- `a || b` known to be true, `a && b` known to be false, and `x != y`.
+- A `bool` variable: testing it later teaches what the condition stored in it said about the values of that moment.
+
+Contracts, invariants and `prove` may use `&&`, `||`, `!` and `bool` variables. Conditions are followed when they compare sums and products of integer variables and constants; for anything else, such as an array element, give the value a name with `let` first. A proof may try 300 combinations of cases; one that needs more is reported as not proved, and the message says so.
+
 An argument written `_` is inferred when it is the length of an array argument. A function has at most 255 parameters.
 
 ## Effects
@@ -94,6 +103,8 @@ Running out of arena memory also stops the program with a trap, with or without 
 
 `E-LEX E-PARSE E-NAME E-TYPE E-PROOF E-EFFECT E-MUT E-ALIAS E-REGION E-RANGE E-CONST E-DEAD E-INFER E-MAIN E-TODO`, and `E-INTERNAL` when the compiler rejects its own output (a compiler bug; no program is written). With `--json`, errors and proof reports are machine-readable.
 
+The notes of `E-PROOF` give the inequality needed, the case in which it fails (for example "the `if` at 5:9 is taken"), what it becomes in that case, and the facts known there. A plain name is the value at the point of the error. `count@1` is an earlier value of `count`, and a note says which.
+
 ## Compiler
 
 `parse → sema (types, obligations, SSA) → opt (inline, value numbering, loop-invariant motion, vectorise, keep carried values, reorder chains) → x64 (registers, check of the registers, encoding) → elf`. It writes machine code and the ELF file itself: no LLVM, C compiler, assembler, linker or libc. Stage 0 is written in Rust with no dependencies.
@@ -114,5 +125,5 @@ What "proved" rests on today, stated plainly:
 
 - The **prover is not trusted**. It searches for a certificate, and `compiler/src/kernel.rs` (82 lines, independent arithmetic) re-checks every one.
 - The **register allocator is not trusted**. `compiler/src/regcheck.rs` (110 lines, no shared logic) follows what every register and stack slot holds on every path, and nothing is written unless each read finds its value. It also checks that no write or call comes between a load and the instruction it was moved into.
-- **Still trusted, not verified:** the translation from source to obligations and facts (`sema.rs`), every optimisation, instruction encoding, the register checker itself, and the Rust compiler that builds stage 0. A bug there can break safety. Tests, a differential fuzzer and a fuzzer that asks for proofs of false statements look for such bugs; they do not prove their absence.
+- **Still trusted, not verified:** the translation from source to obligations and facts (`sema.rs`), the division of a proof into cases (`cases.rs`, which visits every case; the kernel re-checks each), every optimisation, instruction encoding, the register checker itself, and the Rust compiler that builds stage 0. A bug there can break safety. Tests, a differential fuzzer and a fuzzer that asks for proofs of false statements look for such bugs; they do not prove their absence.
 - Running out of stack is not checked.

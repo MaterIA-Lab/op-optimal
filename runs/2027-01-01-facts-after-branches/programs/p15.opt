@@ -1,0 +1,20 @@
+//! out: 1 0
+fn has_pair_with_sum(n: i64, a: &[i32; n], target: i64) -> bool {
+    var lo: i64 = 0;
+    var hi: i64 = n - 1;
+    while lo < hi invariant 0 <= lo && hi < n {
+        let sum = i64(a[lo]) + i64(a[hi]);
+        if sum == target { return true; }
+        if sum < target { lo = lo + 1; } else { hi = hi - 1; }
+    }
+    return false;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 5];
+        a[0] = 1; a[1] = 3; a[2] = 4; a[3] = 8; a[4] = 10;
+        print_i64(select(has_pair_with_sum(_, &a, 12), 1, 0)); print(_, " ");
+        print_i64(select(has_pair_with_sum(_, &a, 10), 1, 0)); newline();
+    }
+    return 0;
+}

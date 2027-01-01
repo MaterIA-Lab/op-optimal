@@ -1,0 +1,19 @@
+//! out: 3
+fn longest_run(n: i64, a: &[i32; n]) -> i64 {
+    if n <= 0 { return 0; }
+    var best: i64 = 1;
+    var run: i64 = 1;
+    for i in 1..n invariant 1 <= run && run <= i {
+        if a[i] == a[i - 1] { run = run + 1; } else { run = 1; }
+        best = max(best, run);
+    }
+    return best;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 7];
+        a[0] = 1; a[1] = 1; a[2] = 2; a[3] = 2; a[4] = 2; a[5] = 3; a[6] = 3;
+        print_i64(longest_run(_, &a)); newline();
+    }
+    return 0;
+}

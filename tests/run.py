@@ -11,7 +11,7 @@ def one(f):
         c = subprocess.run([OPT, "build", f, "-o", d + "/x", "--json"], capture_output=True, text=True, timeout=60)
         if "error" in h:  # rejected, and for the reason the test is about
             got = json.loads(c.stdout).get("errors", []) if c.returncode == 1 else []
-            return name, None if any(e["code"] == h["error"] and h["says"] in e["message"] for e in got) else f"wanted {h['error']} {h['says']!r}, got {c.stdout[:300]}{c.stderr[:300]}"
+            return name, None if any(e["code"] == h["error"] and h["says"] in e["message"] and h.get("note", "") in "\n".join(e["notes"]) for e in got) else f"wanted {h['error']} {h['says']!r}, got {c.stdout[:300]}{c.stderr[:300]}"
         if c.returncode: return name, c.stdout[:500] + c.stderr[:500]
         if "hangs" in h:  # must still be running: neither finished nor killed by a fault
             try: return name, f"finished with {subprocess.run([d + '/x'], capture_output=True, timeout=1).returncode}"

@@ -1,0 +1,24 @@
+//! out: 4: 0 3 4 7 
+// A text of n bytes has at most n + 1 fields.
+fn split(n: i64{0..1000000000}, text: &[u8; n], sep: u8, starts: &mut [i64; n + 1]) -> i64 ensures 1 <= result, result <= n + 1 {
+    starts[0] = 0;
+    var count: i64 = 1;
+    for i in 0..n invariant 1 <= count && count <= i + 1 {
+        if text[i] == sep {
+            starts[count] = i + 1;
+            count = count + 1;
+        }
+    }
+    return count;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let starts = alloc [i64; 9];
+        // 44 is the comma.
+        let fields = split(_, "ab,,cd,e", 44, &mut starts);
+        print_i64(fields); print(_, ": ");
+        for i in 0..fields { print_i64(starts[i]); print(_, " "); }
+        newline();
+    }
+    return 0;
+}

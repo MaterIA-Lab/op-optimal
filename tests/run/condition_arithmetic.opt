@@ -1,0 +1,15 @@
+//! exit: 101
+//! out: 8
+//! err: trap: sum does not overflow i64
+// The condition of an invariant or a contract is true in exact arithmetic, but its own sum does not
+// fit: the sum is still checked.
+fn f(x: i64, b: bool) -> i64 effects trap ensures b || x + 1 > x { return x; }
+fn main() -> i32 effects io, alloc, trap {
+    region {
+        let a = alloc [i64; 2];
+        a[0] = 8; a[1] = 9223372036854775807;
+        print_i64(f(a[0], false)); newline();
+        print_i64(f(a[1], false)); newline();
+    }
+    return 0;
+}

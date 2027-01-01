@@ -1,0 +1,23 @@
+//! out: 3: 5 -2 7 
+fn copy_nonzero(n: i64, a: &[i32; n], out: &mut [i32; n]) -> i64 ensures 0 <= result, result <= n {
+    var count: i64 = 0;
+    for i in 0..n invariant 0 <= count && count <= i {
+        if a[i] != 0 {
+            out[count] = a[i];
+            count = count + 1;
+        }
+    }
+    return count;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 6];
+        let b = alloc [i32; 6];
+        a[1] = 5; a[2] = -2; a[5] = 7;
+        let m = copy_nonzero(_, &a, &mut b);
+        print_i64(m); print(_, ": ");
+        for i in 0..m { print_i64(i64(b[i])); print(_, " "); }
+        newline();
+    }
+    return 0;
+}

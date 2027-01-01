@@ -1,0 +1,25 @@
+//! out: 7
+// Boyer-Moore vote: if some value fills more than half of the array, this returns it.
+fn majority(n: i64{1..}, a: &[i32; n]) -> i32 {
+    var candidate: i32 = a[0];
+    var votes: i64 = 0;
+    for i in 0..n invariant 0 <= votes && votes <= i {
+        if votes == 0 {
+            candidate = a[i];
+            votes = 1;
+        } else if a[i] == candidate {
+            votes = votes + 1;
+        } else {
+            votes = votes - 1;
+        }
+    }
+    return candidate;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 7];
+        a[0] = 7; a[1] = 2; a[2] = 7; a[3] = 3; a[4] = 7; a[5] = 7; a[6] = 2;
+        print_i64(i64(majority(_, &a))); newline();
+    }
+    return 0;
+}

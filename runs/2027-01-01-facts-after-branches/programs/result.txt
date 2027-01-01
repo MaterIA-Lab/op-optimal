@@ -1,0 +1,25 @@
+program: compiler at d77dec4 | this run
+p01: E-PROOF: cannot prove loop invariant after an iteration | accepted
+p02: accepted | accepted
+p03: E-PROOF: cannot prove loop invariant after an iteration | accepted
+p04: accepted | accepted
+p05: accepted | accepted
+p06: E-PROOF: cannot prove loop invariant after an iteration | accepted
+p07: E-PROOF: cannot prove loop invariant after an iteration | accepted
+p08: E-PROOF: cannot prove loop invariant after an iteration | accepted
+p09: accepted | accepted
+p10: accepted | accepted
+p11: E-PROOF: cannot prove loop invariant after an iteration | accepted
+p12: accepted | accepted
+p13: E-EFFECT: `print_i64` has effect `alloc`; declare it on `main` | E-EFFECT: `print_i64` has effect `alloc`; declare it on `main`
+p14: E-PROOF: cannot prove sum does not overflow i64 | accepted
+p15: E-PROOF: cannot prove loop invariant after an iteration | accepted
+p16: accepted | accepted
+p17: E-PROOF: cannot prove loop invariant after an iteration | accepted
+p18: accepted | accepted
+p19: E-PROOF: cannot prove loop invariant after an iteration | accepted
+p20: E-EFFECT: `print_i64` has effect `alloc`; declare it on `main` | E-EFFECT: `print_i64` has effect `alloc`; declare it on `main`
+p21: E-EFFECT: `print_i64` has effect `alloc`; declare it on `main` | E-EFFECT: `print_i64` has effect `alloc`; declare it on `main`
+p22: E-PROOF: cannot prove loop invariant after an iteration | accepted
+p23: E-PROOF: cannot prove loop invariant after an iteration | accepted
+p24: accepted | accepted

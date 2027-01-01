@@ -1,0 +1,11 @@
+fn by_if(n: i64, a: &[i32; n], k: i32) -> i64 { var c: i64 = 0; for i in 0..n invariant 0 <= c && c <= i { if a[i] > k { c = c + 1; } } return c; }
+fn by_select(n: i64, a: &[i32; n], k: i32) -> i64 { var c: i64 = 0; for i in 0..n invariant 0 <= c && c <= i { c = c + select(a[i] > k, 1, 0); } return c; }
+fn main() -> i32 effects io, alloc, trap {
+    region { let a = alloc [i32; 1000]; var h: u32 = 1;
+        for i in 0..1000 { h = h *% 1664525 +% 1013904223; a[i] = i32%(h >> 16); }
+        for r in 0..3 {
+        var s: i64 = 0; var t: i64 = clock_ns();
+        for j in 0..20000 { a[j % 1000] = i32%(j *% 7919 % 65536); s = s +% by_if(_, &a, 32768); } print_i64((clock_ns() -% t) / 20000); print(_, " ");
+        t = clock_ns();
+        for j in 0..20000 { a[j % 1000] = i32%(j *% 7919 % 65536); s = s +% by_select(_, &a, 32768); } print_i64((clock_ns() -% t) / 20000); print(_, " ns  "); print_i64(s); newline(); }
+    } return 0; }

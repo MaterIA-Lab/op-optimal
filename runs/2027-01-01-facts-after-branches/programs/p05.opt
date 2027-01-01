@@ -1,0 +1,23 @@
+//! out: 7 0
+// Finds the first occurrence of `key`, replaces it with 0 and returns its old neighbour-free value.
+fn take_first(n: i64, a: &mut [i32; n], key: i32) -> i32 {
+    var i: i64 = 0;
+    while i < n && a[i] != key invariant 0 <= i {
+        i = i + 1;
+    }
+    if i < n {
+        let found = a[i];
+        a[i] = 0;
+        return found;
+    }
+    return 0;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 4];
+        a[0] = 3; a[1] = 5; a[2] = 7; a[3] = 9;
+        print_i64(i64(take_first(_, &mut a, 7))); print(_, " ");
+        print_i64(i64(a[2])); newline();
+    }
+    return 0;
+}

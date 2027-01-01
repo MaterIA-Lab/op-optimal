@@ -1,0 +1,30 @@
+//! out: 6: 3 7 1 8 2 9 
+// Writes (count, byte) pairs and returns the number of bytes written.
+fn run_length_encode(n: i64{0..1000000000}, a: &[u8; n], out: &mut [u8; 2 * n]) -> i64 ensures 0 <= result, result <= 2 * n {
+    var i: i64 = 0;
+    var o: i64 = 0;
+    while i < n invariant 0 <= i && i <= n && 0 <= o && o <= 2 * i {
+        let b = a[i];
+        var run: i64 = 1;
+        while i + run < n && run < 255 && a[i + run] == b invariant 1 <= run && run <= 255 && i + run <= n {
+            run = run + 1;
+        }
+        out[o] = u8(run);
+        out[o + 1] = b;
+        o = o + 2;
+        i = i + run;
+    }
+    return o;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [u8; 6];
+        let out = alloc [u8; 12];
+        a[0] = 7; a[1] = 7; a[2] = 7; a[3] = 8; a[4] = 9; a[5] = 9;
+        let len = run_length_encode(_, &a, &mut out);
+        print_i64(len); print(_, ": ");
+        for i in 0..len { print_i64(i64(out[i])); print(_, " "); }
+        newline();
+    }
+    return 0;
+}

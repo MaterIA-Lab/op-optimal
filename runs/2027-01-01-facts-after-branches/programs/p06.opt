@@ -1,0 +1,23 @@
+//! out: 4: 1 2 3 5 
+fn dedup(n: i64, a: &mut [i32; n]) -> i64 ensures 0 <= result, result <= n {
+    if n <= 0 { return 0; }
+    var len: i64 = 1;
+    for i in 1..n invariant 1 <= len && len <= i {
+        if a[i] != a[len - 1] {
+            a[len] = a[i];
+            len = len + 1;
+        }
+    }
+    return len;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 7];
+        a[0] = 1; a[1] = 1; a[2] = 2; a[3] = 3; a[4] = 3; a[5] = 3; a[6] = 5;
+        let m = dedup(_, &mut a);
+        print_i64(m); print(_, ": ");
+        for i in 0..m { print_i64(i64(a[i])); print(_, " "); }
+        newline();
+    }
+    return 0;
+}

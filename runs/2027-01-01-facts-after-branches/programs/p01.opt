@@ -1,0 +1,16 @@
+//! out: 3
+fn count_above(n: i64, a: &[i32; n], limit: i32) -> i64 {
+    var count: i64 = 0;
+    for i in 0..n invariant 0 <= count && count <= i {
+        if a[i] > limit { count = count + 1; }
+    }
+    return count;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 5];
+        a[0] = 4; a[1] = 11; a[2] = 25; a[3] = 10; a[4] = 12;
+        print_i64(count_above(_, &a, 10)); newline();
+    }
+    return 0;
+}

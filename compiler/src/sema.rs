@@ -168,11 +168,11 @@ impl<'a> Cx<'a> {
         if let Some(c) = prove::as_const(&a) { if c != 0 { return Some(false); } }
         self.unequal(a, b).is_ok().then_some(true)
     }
-    /// Looks for a contradiction in x - y >= 0 and y - x >= 0.
+    /// Whether x and y differ, given a = x - y and b = y - x.
     fn unequal(&self, a: Poly, b: Poly) -> Result<(), Open> {
         let mut facts = self.facts.clone();
-        facts.push(Fact::Ge(a.clone())); facts.push(Fact::Ge(b));
-        // The opposite of the first, so that the search starts from the values it names.
+        facts.push(Fact::Ge(b));
+        // From x <= y it must follow that x < y.
         let Some(g) = lin(&a, -1, &cst(1), -1) else { return Err(Open { when: vec![], known: vec![], goal: cst(-1), gave_up: true }) };
         cases::prove(&facts, &g, &|v| self.iv(v))
     }
@@ -394,7 +394,7 @@ impl<'a> Cx<'a> {
             let is = if p == atom(v) { HashMap::from([(v, k.clone())]) } else { HashMap::new() };
             self.case(format!("the condition at {}:{} is {t}", e.pos.line, e.pos.col), is, |c| { let (x, y) = (lin(&p, 1, &k, -1), lin(&k, 1, &p, -1)); c.fact(x); c.fact(y); c.assume(e, t) })
         }).collect();
-        self.either(cases);
+        if cases.iter().any(|c| !c.facts.is_empty()) { self.either(cases); }
     }
     /// Whether `e` is known to be `truth`. Emits nothing and learns nothing.
     fn holds(&mut self, e: &Expr, truth: bool) -> bool {
