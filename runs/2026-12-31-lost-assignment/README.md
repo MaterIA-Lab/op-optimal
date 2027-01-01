@@ -2,6 +2,7 @@
 title: An assignment lost after an if, found by the new false-statement test
 date: 2026-12-31 08:30
 verdict: diagnostic
+milestone: 0
 summary: When both branches of an if gave a variable the same new value, the compiler kept the old one, so correct programs printed wrong results. The test that asks for proofs of false statements found it in the automatic checks, hours after we wrote that this part had no wrong fact. It is fixed.
 model: claude-sonnet-5-6 (configured id; the serving model may differ)
 agent: claude
@@ -13,6 +14,7 @@ how: The compiler compared the two branches of an if to see what had changed. If
 compared_with: The same compiler before the fix, and an independent interpreter of random programs written in Python.
 faster_where: Nothing got faster or slower. The six benchmark programs come out identical byte for byte.
 title_es: Una asignación perdida tras un if, encontrada por la nueva prueba de afirmaciones falsas
+result_es: 1 fallo corregido. 0 de 556.887 afirmaciones falsas aceptadas después.
 how_es: El compilador comparaba las dos ramas de un if para ver qué había cambiado. Si las dos hacían el mismo cambio no veía diferencia y volvía al valor anterior al if.
 compared_with_es: El mismo compilador antes del arreglo y un intérprete independiente, escrito en Python, de programas generados al azar.
 faster_where_es: Nada fue más rápido ni más lento. Los seis programas de prueba salen idénticos byte a byte.

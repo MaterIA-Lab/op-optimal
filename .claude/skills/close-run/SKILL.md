@@ -33,6 +33,16 @@ Open `runs/<YYYY-MM-DD>-<name>/README.md` and make sure it starts with the block
 - `speedup` (and `estimate: true` for headroom estimates): the headline ratio, best reference time ÷ candidate time. Omit it when nothing comparable was timed.
 - **Website explanation** (required unless the verdict is `setup`): `how`, `compared_with` and `faster_where`, plus the Spanish `title_es`, `how_es`, `compared_with_es` and `faster_where_es`. These appear on the public project page when someone clicks the run, so write them for a curious non-expert: how the idea was supposed to work, what it raced against, and where it was faster or slower and by how much, with the conditions next to each number. Keep the caveats; never round a loss into a win.
 
+- **Place on the roadmap** (required unless the verdict is `setup`): `milestone`, the number of the milestone this run serves, and `result_es`, the headline result in one short Spanish sentence. See `runs/README.md`.
+
+## 1b. Update the roadmap: roadmap.json
+
+The website shows `roadmap.json` with the runs of each milestone under it. Check it in every run, even if nothing changes:
+
+- If this run shows that a condition is met, set `met: true` and add the run's folder name to its `runs`. If it shows that a met condition no longer holds, set it back to `false` and say why in `PROGRESS.md`.
+- When every condition of the active milestone is met, set its `state` to `reached` with the date, make the next one `active`, and start its State cell in `ROADMAP.md` with `reached`.
+- Never reword, remove or weaken a condition: they come from the exit tests, and changing those needs a human. Adding detail to a milestone that has not started is allowed if the exit test stays covered.
+
 ## 2. Update the human view: PROGRESS.md
 
 Edit the hand-written sections above the generated table:

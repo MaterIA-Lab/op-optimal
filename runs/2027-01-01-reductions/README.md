@@ -2,6 +2,7 @@
 title: Adding up an array many elements at a time
 date: 2027-01-01 04:00
 verdict: promising
+milestone: 1
 summary: Loops that add up, count, or look for the largest or smallest element now work on many elements at once. At 1,000 elements they run 4 to 27 times as fast as before, and between 0.91 and 6.9 times as fast as the best of gcc, clang and Rust. A second machine also meets the speed goal of the project, 1.069× on average over six tests, which these changes do not affect.
 model: claude-opus-5-6 (configured id; the serving model may differ)
 agent: claude
@@ -16,6 +17,7 @@ how: To add up a list, the compiler used to take one number at a time, and each 
 compared_with: The compiler before this change, and the same loops in C (gcc and clang) and Rust, fully optimised for the same processor and with the same permission to reorder decimals. Eleven kinds of loop at eight lengths, from 3 to 1,000,000 elements, all in one measurement, with our code at four places in memory.
 faster_where: On one shared 2-core machine. Against the version before, about twice as fast at 8 elements and 4 to 27 times at 1,000; at 1,000,000 most are limited by memory and gain 1.1 to 4 times, and adding bytes gains 30. With 3 elements nothing is gained and the worst case loses 11%, about 0.1 billionths of a second. Against the best of C and Rust, adding bytes is 6.9 times as fast at 1,000 elements and multiplying and adding whole numbers 1.6 to 1.8 times; most others are level, and the slowest cases are at 0.83 to 0.92×.
 title_es: Sumar una lista muchos elementos a la vez
+result_es: 11 bucles, de 3,9 a 26,7 veces más rápidos que antes con 1.000 elementos.
 how_es: Para sumar una lista, el compilador tomaba los números de uno en uno, y cada suma esperaba a la anterior. Ahora lleva muchas sumas parciales a la vez y las junta al final, lo que es seguro porque los números enteros dan el mismo total en cualquier orden. Los números con decimales no, así que ahí el programa tiene que pedirlo con un símbolo nuevo.
 compared_with_es: El compilador anterior a este cambio, y los mismos bucles en C (gcc y clang) y Rust, con optimización completa para el mismo procesador y con el mismo permiso para reordenar decimales. Once tipos de bucle con ocho longitudes, de 3 a 1.000.000 de elementos, todo en una sola medición y con nuestro código en cuatro lugares de la memoria.
 faster_where_es: En una sola máquina compartida de 2 núcleos. Frente a la versión anterior, unas 2 veces más rápido con 8 elementos y de 4 a 27 veces con 1.000; con 1.000.000 la mayoría está limitada por la memoria y gana de 1,1 a 4 veces, y sumar bytes gana 30. Con 3 elementos no se gana nada y el peor caso pierde un 11 %, unas 0,1 milmillonésimas de segundo. Frente al mejor de C y Rust, sumar bytes es 6,9 veces más rápido con 1.000 elementos y multiplicar y sumar enteros de 1,6 a 1,8 veces; casi todos los demás empatan, y los casos más lentos quedan entre 0,83 y 0,92×.

@@ -2,6 +2,8 @@
 
 Order matters more than dates. Each milestone has an exit test, and the next one does not start by lowering it. Agents may add steps; changing an exit test needs a human.
 
+[`roadmap.json`](roadmap.json) holds the same milestones with the conditions of each exit test and the runs that show them. The project's page on the [website](https://openprototypes.materiacore.com/projects/optimal) is drawn from it, so keep both in step: `scripts/build_progress.py --check` compares them.
+
 | # | Milestone | Exit test | State |
 |---|---|---|---|
 | 0 | Core: types with ranges, proofs, regions, native code | Six kernels build with no run-time checks in the kernel; fuzzer finds no mismatch in 5,000 programs | reached 2026-12-30 |

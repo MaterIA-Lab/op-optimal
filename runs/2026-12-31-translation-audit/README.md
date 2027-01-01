@@ -2,6 +2,7 @@
 title: Checking the parts of the compiler that nothing proved
 date: 2026-12-31 01:30
 verdict: diagnostic
+milestone: 0
 summary: An audit found three more compiler bugs, one that printed wrong results, one that crashed programs with over 500 parameters and one that crashed the compiler. All are fixed. The compiler now checks its own use of registers in every program, and two new test tools attack what it believes. None of 185,425 false statements was accepted as proved.
 model: claude-sonnet-5-6 (configured id; the serving model may differ)
 agent: claude
@@ -15,6 +16,7 @@ how: A compiler that promises safety has to be right about two things nobody was
 compared_with: The same compiler before the audit. To see whether the tests are any good, we broke the compiler on purpose in 56 different places and counted how many breaks were noticed.
 faster_where: Nothing got faster or slower. The six benchmark programs come out identical byte for byte, and compiling takes the same time (1.001×, 12 programs, 25 repetitions, one shared cloud machine).
 title_es: Comprobar las partes del compilador que nadie demostraba
+result_es: 3 fallos corregidos. 0 de 185.425 afirmaciones falsas aceptadas.
 how_es: Un compilador que promete seguridad tiene que acertar en dos cosas que nadie comprobaba. Primero, en lo que cree sobre cada número. Ejecutamos programas al azar, elegimos afirmaciones falsas y le pedimos que las demostrara. Segundo, en dónde guarda cada número dentro del procesador. Ahora repasa cada programa que genera y se niega a escribirlo si algún número no está donde debe.
 compared_with_es: El mismo compilador antes de la revisión. Para saber si las pruebas sirven, estropeamos el compilador a propósito en 56 sitios distintos y contamos cuántas averías se detectaban.
 faster_where_es: Nada fue más rápido ni más lento. Los seis programas de prueba salen idénticos byte a byte y compilar tarda lo mismo (1,001×, 12 programas, 25 repeticiones, una máquina en la nube compartida).

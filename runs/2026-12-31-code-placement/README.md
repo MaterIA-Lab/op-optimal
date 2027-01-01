@@ -2,6 +2,7 @@
 title: Does it matter where the code is placed in memory?
 date: 2026-12-31 17:00
 verdict: diagnostic
+milestone: 1
 summary: Loops were never aligned in memory as we believed, and aligning them for real makes nothing faster. Removing the alignment makes the six test programs 11% smaller at the same speed. A second machine also confirms the faster SHA-256 of the previous run.
 model: claude-opus-5-6 (configured id; the serving model may differ)
 agent: claude
@@ -16,6 +17,7 @@ how: Processors read instructions in blocks, so compilers often add filler to ma
 compared_with: The compiler before and after the previous change, and the same algorithms in C (gcc and clang) and safe Rust, all in the same measurement on one machine.
 faster_where: On one shared 2-core machine, averaged over four positions. Nothing changed by more than 2% against the previous compiler: matrix product 1.012×, SHA-256 0.986×. Against the best of C and Rust: image blur 1.29×, pointer chasing 1.00×, SHA-256 0.99×, prime sieve 0.97×, matrix product 0.95× and sparse product 0.88×.
 title_es: ¿Importa en qué lugar de la memoria está el código?
+result_es: Misma velocidad, programas un 11 % más pequeños.
 how_es: Los procesadores leen las instrucciones en bloques, y por eso los compiladores suelen añadir relleno para que los bucles empiecen al principio de un bloque. Medimos cada programa con su código en cuatro lugares distintos de la memoria, con relleno y sin él, para separar una mejora real de la suerte de una posición.
 compared_with_es: El compilador antes y después del cambio anterior, y los mismos algoritmos en C (gcc y clang) y Rust seguro, todo en la misma medición y en una máquina.
 faster_where_es: En una sola máquina compartida de 2 núcleos, con la media de cuatro posiciones. Nada cambió más de un 2 % frente al compilador anterior: producto de matrices 1,012×, SHA-256 0,986×. Frente al mejor de C y Rust: desenfoque de imagen 1,29×, seguir punteros 1,00×, SHA-256 0,99×, criba de primos 0,97×, producto de matrices 0,95× y producto disperso 0,88×.

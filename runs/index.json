@@ -1,4 +1,188 @@
 {
+  "roadmap": [
+    {
+      "id": 0,
+      "title": "Core",
+      "title_es": "Núcleo",
+      "state": "reached",
+      "reached": "2026-12-30",
+      "conditions": [
+        {
+          "text": "Six kernels build with no run-time checks in the kernel",
+          "text_es": "Seis programas de prueba compilan sin comprobaciones durante la ejecución",
+          "met": true,
+          "runs": [
+            "2026-12-30-scalar-baseline"
+          ]
+        },
+        {
+          "text": "The fuzzer finds no mismatch in 5,000 programs",
+          "text_es": "5.000 programas aleatorios sin ninguna discrepancia",
+          "met": true,
+          "runs": [
+            "2026-12-30-simd-and-rotations"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "title": "Code quality",
+      "title_es": "Velocidad",
+      "state": "active",
+      "conditions": [
+        {
+          "text": "At least 1.00× the fastest of gcc, clang and Rust on average, on two shared machines",
+          "text_es": "Media de al menos 1,00× frente al más rápido de gcc, clang y Rust, en dos máquinas compartidas",
+          "met": true,
+          "runs": [
+            "2026-12-31-carried-values",
+            "2027-01-01-reductions"
+          ]
+        },
+        {
+          "text": "No kernel under 0.90× on those two machines",
+          "text_es": "Ninguna prueba por debajo de 0,90× en esas dos máquinas",
+          "met": true,
+          "runs": [
+            "2026-12-31-carried-values",
+            "2027-01-01-reductions"
+          ]
+        },
+        {
+          "text": "The same on a dedicated machine",
+          "text_es": "Lo mismo en una máquina dedicada",
+          "met": false
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Image pipeline demo",
+      "title_es": "Demo de imagen",
+      "state": "planned",
+      "conditions": [
+        {
+          "text": "One source, native and browser, identical pixels",
+          "text_es": "Un mismo programa, nativo y en el navegador, con píxeles idénticos",
+          "met": false
+        },
+        {
+          "text": "The compiler fuses stages and reuses buffers by itself, and prints why each step is valid",
+          "text_es": "El compilador une etapas y reutiliza memoria por sí solo, y explica por qué cada paso es válido",
+          "met": false
+        },
+        {
+          "text": "Compared with Halide",
+          "text_es": "Comparado con Halide",
+          "met": false
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Data and concurrency",
+      "title_es": "Datos y concurrencia",
+      "state": "planned",
+      "conditions": [
+        {
+          "text": "Structs, with a layout chosen by the compiler",
+          "text_es": "Estructuras cuya disposición en memoria elige el compilador",
+          "met": false
+        },
+        {
+          "text": "Parallel loops with proved independence",
+          "text_es": "Bucles paralelos con independencia demostrada",
+          "met": false
+        },
+        {
+          "text": "Effects with a memory limit",
+          "text_es": "Efectos con un límite de memoria",
+          "met": false
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "CPU renderer",
+      "title_es": "Renderizador",
+      "state": "planned",
+      "conditions": [
+        {
+          "text": "Same image as a reference renderer",
+          "text_es": "La misma imagen que un renderizador de referencia",
+          "met": false
+        },
+        {
+          "text": "Rays per second measured against Embree",
+          "text_es": "Rayos por segundo medidos frente a Embree",
+          "met": false
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Certified optimiser",
+      "title_es": "Optimizador certificado",
+      "state": "planned",
+      "conditions": [
+        {
+          "text": "Every optimisation emits a certificate or is re-checked by a small validator",
+          "text_es": "Cada optimización deja un certificado o la revisa un pequeño validador",
+          "met": false
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Real programs",
+      "title_es": "Programas reales",
+      "state": "planned",
+      "conditions": [
+        {
+          "text": "Files, network and JSON",
+          "text_es": "Archivos, red y JSON",
+          "met": false
+        },
+        {
+          "text": "An HTTP server measured at a fixed latency",
+          "text_es": "Un servidor HTTP medido con una latencia fija",
+          "met": false
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Reach",
+      "title_es": "Más plataformas",
+      "state": "planned",
+      "conditions": [
+        {
+          "text": "ARM64, Windows and macOS",
+          "text_es": "ARM64, Windows y macOS",
+          "met": false
+        },
+        {
+          "text": "C ABI and a Godot extension",
+          "text_es": "Interfaz con C y extensión para Godot",
+          "met": false
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Self-hosting",
+      "title_es": "Se compila a sí mismo",
+      "state": "planned",
+      "conditions": [
+        {
+          "text": "The compiler, written in Optimal, reproduces itself bit for bit",
+          "text_es": "El compilador, escrito en Optimal, se reproduce bit a bit",
+          "met": false
+        }
+      ]
+    }
+  ],
   "runs": [
     {
       "id": "2026-12-30-scalar-baseline",
@@ -6,6 +190,7 @@
       "title": "First working compiler, before vectorisation",
       "date": "2026-12-30 21:45",
       "verdict": "diagnostic",
+      "milestone": 0,
       "summary": "The first Optimal compiler builds six kernels with no run-time checks, but its code runs at 0.51× the speed of the fastest C or Rust, because it uses no SIMD and no rotate instruction.",
       "model": "not captured",
       "agent": "claude",
@@ -26,6 +211,7 @@
       "compared_with": "The same six algorithms in C (gcc and clang) and safe Rust, fully optimised for the same processor and with the same results required.",
       "faster_where": "Slower than the fastest reference in all six. Close on pointer chasing, the prime sieve and the sparse matrix product (0.90× to 0.93×); far behind on SHA-256 (0.50×), matrix product (0.30×) and image blur (0.16×).",
       "title_es": "Primer compilador funcional, sin vectorización",
+      "result_es": "Primer compilador: va a 0,51× de la mejor referencia.",
       "how_es": "Optimal pide al programa que declare rangos de valores y tamaños de arrays, demuestra que cada acceso es válido y por eso no genera comprobaciones de seguridad. Esta prueba mide la calidad del resto del código antes de usar instrucciones vectoriales, que procesan varios valores a la vez.",
       "compared_with_es": "Los mismos seis algoritmos en C (gcc y clang) y Rust seguro, con optimización completa para el mismo procesador y exigiendo los mismos resultados.",
       "faster_where_es": "Más lento que la mejor referencia en los seis. Cerca al seguir punteros, en la criba de primos y en el producto de matriz dispersa (de 0,90× a 0,93×); muy lejos en SHA-256 (0,50×), producto de matrices (0,30×) y desenfoque de imagen (0,16×)."
@@ -36,6 +222,7 @@
       "title": "AVX2 loops and rotations",
       "date": "2026-12-30 21:48",
       "verdict": "promising",
+      "milestone": 1,
       "summary": "A small vectoriser and rotate recognition raise Optimal from 0.51× to 0.88× the speed of the fastest C or Rust on six kernels. It is level with safe Rust overall and still behind gcc.",
       "model": "not captured",
       "agent": "claude",
@@ -60,6 +247,7 @@
       "compared_with": "The same six algorithms in C (gcc and clang) and safe Rust, fully optimised for the same processor and with the same results required.",
       "faster_where": "Level with the fastest on matrix product (1.02×) and pointer chasing (0.99×), within the measurement noise. Slightly slower on the prime sieve (0.95×), sparse product (0.91×) and SHA-256 (0.88×). Clearly slower on image blur (0.60×), where gcc fits twice as many pixels in each instruction.",
       "title_es": "Bucles AVX2 y rotaciones",
+      "result_es": "De 0,51× a 0,88× de media.",
       "how_es": "Los procesadores modernos pueden aplicar una instrucción a varios valores a la vez. Otros compiladores a menudo deben comprobar antes que dos arrays no se solapan. Las reglas de Optimal ya lo garantizan, así que sus bucles se vectorizan sin esas comprobaciones. El compilador también aprendió a reconocer rotaciones de bits, que SHA-256 usa constantemente.",
       "compared_with_es": "Los mismos seis algoritmos en C (gcc y clang) y Rust seguro, con optimización completa para el mismo procesador y exigiendo los mismos resultados.",
       "faster_where_es": "Igualado con el más rápido en producto de matrices (1,02×) y al seguir punteros (0,99×), dentro del ruido de medida. Algo más lento en la criba de primos (0,95×), el producto disperso (0,91×) y SHA-256 (0,88×). Claramente más lento en el desenfoque de imagen (0,60×), donde gcc mete el doble de píxeles en cada instrucción."
@@ -70,6 +258,7 @@
       "title": "Three memory-safety bugs in the optimiser, and a fuzzer that can find them",
       "date": "2026-12-31 00:30",
       "verdict": "diagnostic",
+      "milestone": 0,
       "summary": "The compiler accepted programs that wrote or read outside their arrays, or printed wrong values, because of three optimiser bugs. All are fixed with tests, at no measurable speed cost. The earlier claim that the random-program tests matched was true but those tests could not reach these cases.",
       "model": "claude-sonnet-5-6 (configured id; the serving model may differ)",
       "agent": "claude",
@@ -90,6 +279,7 @@
       "compared_with": "The same compiler before the fixes, and an independent interpreter of random programs written in Python. Speed was timed against C (gcc and clang) and safe Rust on six kernels.",
       "faster_where": "Nothing got faster or slower. Before and after the fixes Optimal ran at 0.857× the fastest of gcc, clang and Rust (geometric mean, six kernels, 15 rounds, one shared cloud machine).",
       "title_es": "Tres fallos de seguridad de memoria en el optimizador, y un probador que ya los encuentra",
+      "result_es": "3 fallos de seguridad corregidos. 36.000 programas aleatorios sin discrepancias después.",
       "how_es": "El compilador reorganiza los bucles para que vayan más rápido. Cada cambio se apoya en hechos sobre el bucle, como si llega a ejecutarse o si termina alguna vez. Tres de esos hechos se daban por supuestos sin comprobarlos.",
       "compared_with_es": "El mismo compilador antes de los arreglos y un intérprete independiente, escrito en Python, de programas generados al azar. La velocidad se midió frente a C (gcc y clang) y Rust seguro en seis programas pequeños.",
       "faster_where_es": "Nada fue más rápido ni más lento. Antes y después de los arreglos, Optimal rindió 0,857× frente al más rápido de gcc, clang y Rust (media geométrica, seis programas, 15 rondas, una máquina en la nube compartida)."
@@ -100,6 +290,7 @@
       "title": "Checking the parts of the compiler that nothing proved",
       "date": "2026-12-31 01:30",
       "verdict": "diagnostic",
+      "milestone": 0,
       "summary": "An audit found three more compiler bugs, one that printed wrong results, one that crashed programs with over 500 parameters and one that crashed the compiler. All are fixed. The compiler now checks its own use of registers in every program, and two new test tools attack what it believes. None of 185,425 false statements was accepted as proved.",
       "model": "claude-sonnet-5-6 (configured id; the serving model may differ)",
       "agent": "claude",
@@ -120,6 +311,7 @@
       "compared_with": "The same compiler before the audit. To see whether the tests are any good, we broke the compiler on purpose in 56 different places and counted how many breaks were noticed.",
       "faster_where": "Nothing got faster or slower. The six benchmark programs come out identical byte for byte, and compiling takes the same time (1.001×, 12 programs, 25 repetitions, one shared cloud machine).",
       "title_es": "Comprobar las partes del compilador que nadie demostraba",
+      "result_es": "3 fallos corregidos. 0 de 185.425 afirmaciones falsas aceptadas.",
       "how_es": "Un compilador que promete seguridad tiene que acertar en dos cosas que nadie comprobaba. Primero, en lo que cree sobre cada número. Ejecutamos programas al azar, elegimos afirmaciones falsas y le pedimos que las demostrara. Segundo, en dónde guarda cada número dentro del procesador. Ahora repasa cada programa que genera y se niega a escribirlo si algún número no está donde debe.",
       "compared_with_es": "El mismo compilador antes de la revisión. Para saber si las pruebas sirven, estropeamos el compilador a propósito en 56 sitios distintos y contamos cuántas averías se detectaban.",
       "faster_where_es": "Nada fue más rápido ni más lento. Los seis programas de prueba salen idénticos byte a byte y compilar tarda lo mismo (1,001×, 12 programas, 25 repeticiones, una máquina en la nube compartida)."
@@ -130,6 +322,7 @@
       "title": "An assignment lost after an if, found by the new false-statement test",
       "date": "2026-12-31 08:30",
       "verdict": "diagnostic",
+      "milestone": 0,
       "summary": "When both branches of an if gave a variable the same new value, the compiler kept the old one, so correct programs printed wrong results. The test that asks for proofs of false statements found it in the automatic checks, hours after we wrote that this part had no wrong fact. It is fixed.",
       "model": "claude-sonnet-5-6 (configured id; the serving model may differ)",
       "agent": "claude",
@@ -141,6 +334,7 @@
       "compared_with": "The same compiler before the fix, and an independent interpreter of random programs written in Python.",
       "faster_where": "Nothing got faster or slower. The six benchmark programs come out identical byte for byte.",
       "title_es": "Una asignación perdida tras un if, encontrada por la nueva prueba de afirmaciones falsas",
+      "result_es": "1 fallo corregido. 0 de 556.887 afirmaciones falsas aceptadas después.",
       "how_es": "El compilador comparaba las dos ramas de un if para ver qué había cambiado. Si las dos hacían el mismo cambio no veía diferencia y volvía al valor anterior al if.",
       "compared_with_es": "El mismo compilador antes del arreglo y un intérprete independiente, escrito en Python, de programas generados al azar.",
       "faster_where_es": "Nada fue más rápido ni más lento. Los seis programas de prueba salen idénticos byte a byte."
@@ -151,6 +345,7 @@
       "title": "Computing in 8 and 16 bits when that is enough",
       "date": "2026-12-31 10:30",
       "verdict": "promising",
+      "milestone": 1,
       "summary": "The compiler now works out when 8 or 16 bits give identical results and handles two or four times as many values per instruction. Image blur goes from 1.10 to 0.50 ms, and the average over six tests reaches 1.00× the fastest of gcc, clang and Rust, on one machine. Three tests are still slower than the best reference.",
       "model": "claude-sonnet-5-6 (configured id; the serving model may differ)",
       "agent": "claude",
@@ -173,6 +368,7 @@
       "compared_with": "The same six algorithms in C (gcc and clang) and safe Rust, fully optimised for the same processor and with the same results required, plus the compiler before this change in the same measurement.",
       "faster_where": "On one shared 2-core machine. Faster on image blur (1.32×, was 0.60×) and matrix product (1.06×). Equal on pointer chasing (1.00×). Slower on SHA-256 (0.91×), prime sieve (0.89×) and sparse product (0.88×). Loops shorter than 16 elements are about 13% slower than before.",
       "title_es": "Calcular con 8 y 16 bits cuando es suficiente",
+      "result_es": "De 0,88× a 1,00× de media, en una máquina.",
       "how_es": "Una instrucción del procesador trabaja con 32 bytes a la vez, así que maneja 8 números de 32 bits o 16 números de 16 bits. El compilador ahora mira de dónde viene cada número y usa el tamaño pequeño cuando el resultado no puede cambiar.",
       "compared_with_es": "Los mismos seis algoritmos en C (gcc y clang) y Rust seguro, con optimización completa para el mismo procesador y exigiendo los mismos resultados, además del compilador anterior en la misma medición.",
       "faster_where_es": "En una sola máquina compartida de 2 núcleos. Más rápido en el desenfoque de imagen (1,32×, antes 0,60×) y en el producto de matrices (1,06×). Igual al seguir punteros (1,00×). Más lento en SHA-256 (0,91×), la criba de primos (0,89×) y el producto disperso (0,88×). Los bucles de menos de 16 elementos son un 13 % más lentos que antes."
@@ -183,6 +379,7 @@
       "title": "Choosing better instructions, one rule at a time",
       "date": "2026-12-31 13:30",
       "verdict": "promising",
+      "milestone": 1,
       "summary": "Six general rules for choosing and ordering instructions make SHA-256 1.24 times as fast as before (1.26 to 1.02 ms) and five of the six test programs 6 to 7% smaller. SHA-256 is still 5% slower than gcc, and the other five tests did not get faster. Three more rules gave nothing and were removed.",
       "model": "claude-opus-5-6 (configured id; the serving model may differ)",
       "agent": "claude",
@@ -206,6 +403,7 @@
       "compared_with": "The same six algorithms in C (gcc and clang) and safe Rust, fully optimised for the same processor and with the same results required, plus the compiler before this change in the same measurement.",
       "faster_where": "On one shared 2-core machine. SHA-256 went from 0.77× to 0.95× of the best reference, so it is still slower than gcc. The other tests did not change beyond the noise. Image blur is 1.30×, pointer chasing 1.00×, sparse product 0.99×, prime sieve 0.97× and matrix product 0.88×.",
       "title_es": "Elegir mejores instrucciones, regla por regla",
+      "result_es": "SHA-256 pasa de 0,77× a 0,95×.",
       "how_es": "El mismo cálculo se puede escribir con instrucciones distintas del procesador y en otro orden. El compilador ahora lee la memoria dentro de la instrucción que necesita el valor, usa una sola instrucción para «no esto, y aquello», y suma las cadenas largas de forma que el número que llega el último se sume el último. Así hay menos trabajo esperando.",
       "compared_with_es": "Los mismos seis algoritmos en C (gcc y clang) y Rust seguro, con optimización completa para el mismo procesador y exigiendo los mismos resultados, además del compilador anterior en la misma medición.",
       "faster_where_es": "En una sola máquina compartida de 2 núcleos. SHA-256 pasó de 0,77× a 0,95× de la mejor referencia, así que sigue siendo más lento que gcc. Las demás pruebas no cambiaron más allá del ruido. El desenfoque de imagen queda en 1,30×, seguir punteros en 1,00×, el producto disperso en 0,99×, la criba de primos en 0,97× y el producto de matrices en 0,88×."
@@ -216,6 +414,7 @@
       "title": "Wrong 64-bit results after reordering a chain with constants",
       "date": "2026-12-31 16:20",
       "verdict": "diagnostic",
+      "milestone": 0,
       "summary": "The compiler merged a few hours earlier could lose the upper half of a 64-bit number when a program mixed 32-bit values and constants with \"exclusive or\". Two of 12,000 random programs showed it. It is fixed, with a test that fails without the fix.",
       "model": "claude-opus-5-6 (configured id; the serving model may differ)",
       "agent": "claude",
@@ -227,6 +426,7 @@
       "compared_with": "The compiler before the optimisation, the second independent version of it, and a simple interpreter that works out the right answer. All three agreed against the merged compiler.",
       "faster_where": "Nothing was timed. This is a correction of wrong results, not a speed change.",
       "title_es": "Resultados de 64 bits incorrectos al reordenar una cadena con constantes",
+      "result_es": "1 fallo corregido. 12.000 programas aleatorios sin discrepancias después.",
       "how_es": "Dos sesiones escribieron la misma optimización sin saberlo. Al juntar los generadores de programas al azar de ambas y pasarlos por el compilador publicado salieron formas que ninguna había probado, y dos programas imprimieron números incorrectos.",
       "compared_with_es": "El compilador anterior a la optimización, la segunda versión independiente y un intérprete sencillo que calcula la respuesta correcta. Los tres coincidían frente al compilador publicado.",
       "faster_where_es": "No se midió ningún tiempo. Es la corrección de resultados incorrectos, no un cambio de velocidad."
@@ -237,6 +437,7 @@
       "title": "Does it matter where the code is placed in memory?",
       "date": "2026-12-31 17:00",
       "verdict": "diagnostic",
+      "milestone": 1,
       "summary": "Loops were never aligned in memory as we believed, and aligning them for real makes nothing faster. Removing the alignment makes the six test programs 11% smaller at the same speed. A second machine also confirms the faster SHA-256 of the previous run.",
       "model": "claude-opus-5-6 (configured id; the serving model may differ)",
       "agent": "claude",
@@ -259,6 +460,7 @@
       "compared_with": "The compiler before and after the previous change, and the same algorithms in C (gcc and clang) and safe Rust, all in the same measurement on one machine.",
       "faster_where": "On one shared 2-core machine, averaged over four positions. Nothing changed by more than 2% against the previous compiler: matrix product 1.012×, SHA-256 0.986×. Against the best of C and Rust: image blur 1.29×, pointer chasing 1.00×, SHA-256 0.99×, prime sieve 0.97×, matrix product 0.95× and sparse product 0.88×.",
       "title_es": "¿Importa en qué lugar de la memoria está el código?",
+      "result_es": "Misma velocidad, programas un 11 % más pequeños.",
       "how_es": "Los procesadores leen las instrucciones en bloques, y por eso los compiladores suelen añadir relleno para que los bucles empiecen al principio de un bloque. Medimos cada programa con su código en cuatro lugares distintos de la memoria, con relleno y sin él, para separar una mejora real de la suerte de una posición.",
       "compared_with_es": "El compilador antes y después del cambio anterior, y los mismos algoritmos en C (gcc y clang) y Rust seguro, todo en la misma medición y en una máquina.",
       "faster_where_es": "En una sola máquina compartida de 2 núcleos, con la media de cuatro posiciones. Nada cambió más de un 2 % frente al compilador anterior: producto de matrices 1,012×, SHA-256 0,986×. Frente al mejor de C y Rust: desenfoque de imagen 1,29×, seguir punteros 1,00×, SHA-256 0,99×, criba de primos 0,97×, producto de matrices 0,95× y producto disperso 0,88×."
@@ -269,6 +471,7 @@
       "title": "Repeating the body of a loop, and copies that cost nothing",
       "date": "2026-12-31 21:15",
       "verdict": "promising",
+      "milestone": 1,
       "summary": "Repeating small vector loops four times between two tests makes the matrix product 1.27 times as fast (3.13 to 2.47 ms) and the average over six tests 1.04× the fastest of gcc, clang and Rust, on one machine. The same idea made SHA-256 4.5% slower and was dropped there, because the copies it removes cost nothing on this processor. The sparse product, at 0.88×, is the only test under the 0.90× floor.",
       "model": "claude-opus-5-6 (configured id; the serving model may differ)",
       "agent": "claude",
@@ -292,6 +495,7 @@
       "compared_with": "The compiler before this change, and the same algorithms in C (gcc and clang) and safe Rust, fully optimised for the same processor, all in the same measurement with the code at four places in memory. Also 42 small loops of different sizes that are not in the benchmark.",
       "faster_where": "On one shared 2-core machine. The matrix product went from 0.95× to 1.20× of the best reference, and the other five tests did not change: image blur 1.28×, pointer chasing 1.00×, SHA-256 0.99×, prime sieve 0.95×, sparse product 0.88×. Small loops gain up to 2.3× when the data fits in the fastest memory, nothing when it does not, and very short ones lose up to 8%.",
       "title_es": "Repetir el cuerpo de un bucle, y copias que no cuestan nada",
+      "result_es": "El producto de matrices pasa de 0,95× a 1,20×.",
       "how_es": "Cada vuelta de un bucle paga por contar y por preguntar si hay que seguir. Si el trabajo de una vuelta es pequeño, hacer cuatro vueltas entre dos preguntas ahorra casi todo eso. Probamos lo mismo en SHA-256 por otra razón: después de cuatro vueltas sus ocho números de trabajo vuelven a su sitio, así que no hay que mover nada.",
       "compared_with_es": "El compilador anterior a este cambio, y los mismos algoritmos en C (gcc y clang) y Rust seguro, con optimización completa para el mismo procesador, todo en la misma medición y con el código en cuatro lugares de la memoria. También 42 bucles pequeños de distintos tamaños que no están en las pruebas.",
       "faster_where_es": "En una sola máquina compartida de 2 núcleos. El producto de matrices pasó de 0,95× a 1,20× de la mejor referencia, y las otras cinco pruebas no cambiaron: desenfoque de imagen 1,28×, seguir punteros 1,00×, SHA-256 0,99×, criba de primos 0,95×, producto disperso 0,88×. Los bucles pequeños ganan hasta 2,3× si los datos caben en la memoria más rápida, nada si no caben, y los muy cortos pierden hasta un 8 %."
@@ -302,6 +506,7 @@
       "title": "Do not read again what the last turn already had",
       "date": "2026-12-31 22:42",
       "verdict": "promising",
+      "milestone": 1,
       "summary": "The compiler now keeps a value that one turn of a loop reads or writes if a later turn needs it again. The sparse product runs 1.08 times and SHA-256 1.05 times as fast, and the average over six tests is 1.065× the fastest of gcc, clang and Rust. For the first time no test is under the 0.90× floor of the goal, but on one shared machine only.",
       "model": "claude-opus-5-6 (configured id; the serving model may differ)",
       "agent": "claude",
@@ -324,6 +529,7 @@
       "compared_with": "The compiler before this change, and the same algorithms in C (gcc and clang) and safe Rust, fully optimised for the same processor, all in the same measurement with the code at four places in memory. Also 35 small loops that are not in the benchmark, only against the compiler before.",
       "faster_where": "On one shared 2-core machine. Against the best of C and Rust: image blur 1.29×, matrix product 1.20×, SHA-256 1.04×, pointer chasing 1.00×, sparse product 0.96× and prime sieve 0.95×. Loops that use what they have just written run 1.5 to 4.2 times as fast as before from 16 steps on. One loop of three steps got 10% slower.",
       "title_es": "No volver a leer lo que la vuelta anterior ya tenía",
+      "result_es": "1,065× de media. Por primera vez ninguna prueba baja de 0,90×, en una máquina.",
       "how_es": "En una tabla de filas, el final de una fila es el principio de la siguiente. Nuestro programa leía ese número de la memoria dos veces, una como final y otra como principio. Ahora lo guarda en el procesador. La misma regla ayuda cuando cada paso necesita el resultado de los anteriores, como en sumas acumuladas, filtros y una parte de SHA-256.",
       "compared_with_es": "El compilador anterior a este cambio, y los mismos algoritmos en C (gcc y clang) y Rust seguro, con optimización completa para el mismo procesador, todo en la misma medición y con el código en cuatro lugares de la memoria. También 35 bucles pequeños que no están en las pruebas, solo frente al compilador anterior.",
       "faster_where_es": "En una sola máquina compartida de 2 núcleos. Frente al mejor de C y Rust: desenfoque de imagen 1,29×, producto de matrices 1,20×, SHA-256 1,04×, seguir punteros 1,00×, producto disperso 0,96× y criba de primos 0,95×. Los bucles que usan lo que acaban de escribir van de 1,5 a 4,2 veces más rápido que antes a partir de 16 pasos. Un bucle de tres pasos se volvió un 10 % más lento."
@@ -334,6 +540,7 @@
       "title": "Adding up an array many elements at a time",
       "date": "2027-01-01 04:00",
       "verdict": "promising",
+      "milestone": 1,
       "summary": "Loops that add up, count, or look for the largest or smallest element now work on many elements at once. At 1,000 elements they run 4 to 27 times as fast as before, and between 0.91 and 6.9 times as fast as the best of gcc, clang and Rust. A second machine also meets the speed goal of the project, 1.069× on average over six tests, which these changes do not affect.",
       "model": "claude-opus-5-6 (configured id; the serving model may differ)",
       "agent": "claude",
@@ -358,6 +565,7 @@
       "compared_with": "The compiler before this change, and the same loops in C (gcc and clang) and Rust, fully optimised for the same processor and with the same permission to reorder decimals. Eleven kinds of loop at eight lengths, from 3 to 1,000,000 elements, all in one measurement, with our code at four places in memory.",
       "faster_where": "On one shared 2-core machine. Against the version before, about twice as fast at 8 elements and 4 to 27 times at 1,000; at 1,000,000 most are limited by memory and gain 1.1 to 4 times, and adding bytes gains 30. With 3 elements nothing is gained and the worst case loses 11%, about 0.1 billionths of a second. Against the best of C and Rust, adding bytes is 6.9 times as fast at 1,000 elements and multiplying and adding whole numbers 1.6 to 1.8 times; most others are level, and the slowest cases are at 0.83 to 0.92×.",
       "title_es": "Sumar una lista muchos elementos a la vez",
+      "result_es": "11 bucles, de 3,9 a 26,7 veces más rápidos que antes con 1.000 elementos.",
       "how_es": "Para sumar una lista, el compilador tomaba los números de uno en uno, y cada suma esperaba a la anterior. Ahora lleva muchas sumas parciales a la vez y las junta al final, lo que es seguro porque los números enteros dan el mismo total en cualquier orden. Los números con decimales no, así que ahí el programa tiene que pedirlo con un símbolo nuevo.",
       "compared_with_es": "El compilador anterior a este cambio, y los mismos bucles en C (gcc y clang) y Rust, con optimización completa para el mismo procesador y con el mismo permiso para reordenar decimales. Once tipos de bucle con ocho longitudes, de 3 a 1.000.000 de elementos, todo en una sola medición y con nuestro código en cuatro lugares de la memoria.",
       "faster_where_es": "En una sola máquina compartida de 2 núcleos. Frente a la versión anterior, unas 2 veces más rápido con 8 elementos y de 4 a 27 veces con 1.000; con 1.000.000 la mayoría está limitada por la memoria y gana de 1,1 a 4 veces, y sumar bytes gana 30. Con 3 elementos no se gana nada y el peor caso pierde un 11 %, unas 0,1 milmillonésimas de segundo. Frente al mejor de C y Rust, sumar bytes es 6,9 veces más rápido con 1.000 elementos y multiplicar y sumar enteros de 1,6 a 1,8 veces; casi todos los demás empatan, y los casos más lentos quedan entre 0,83 y 0,92×."
@@ -368,6 +576,7 @@
       "title": "Remembering what is true after an if",
       "date": "2027-01-01 08:54",
       "verdict": "promising",
+      "milestone": 0,
       "summary": "The compiler forgot what it knew when the two paths of an if met again, so it rejected correct programs. Of 24 common programs written by an AI that had only read our guide, 11 correct ones failed for this reason; now all 11 are accepted and print the right result. None of 554,626 false statements was accepted. Speed of the generated programs does not change.",
       "model": "claude-opus-5-6 (configured id; the serving model may differ)",
       "agent": "claude",
@@ -387,6 +596,7 @@
       "compared_with": "The same compiler before the change, on 24 first drafts written by an AI that had read only the documentation and could not compile, and on 12 more written to exercise the change. Three designs were compared, a cheap summary of both paths, a full look at each path, and both together.",
       "faster_where": "This is about which programs are accepted, not about speed; the six speed tests produce exactly the same program as before. The summary alone fixes 8 of the 11 programs, and looking at each path fixes all 11 but gives up with 8 or more ifs in a row. Together they fix all 11 and handle 24 in a row in about 0.03 seconds. Checking a program takes 7% longer on average. The worst case we built, 64 ifs in a row with nothing provable, takes 3.6 seconds instead of 0.04. Three of the 24 drafts still fail because of a missing declaration, which is a mistake in the program.",
       "title_es": "Recordar lo que es cierto después de un if",
+      "result_es": "11 de 11 programas correctos que antes se rechazaban ahora se aceptan.",
       "how_es": "Para aceptar un programa sin comprobaciones de seguridad, el compilador debe demostrar cosas como \"este contador nunca pasa del final de la lista\". Cuando un if cambiaba el contador solo en uno de los caminos, olvidaba todo lo que sabía de él. Ahora recuerda los dos caminos, demuestra el hecho en cada uno por separado y un pequeño programa independiente vuelve a comprobar cada demostración. Los mensajes de error dicen ahora en qué camino falla.",
       "compared_with_es": "El mismo compilador antes del cambio, con 24 primeros borradores escritos por una IA que solo había leído la documentación y no podía compilar, y con 12 más escritos para ejercitar el cambio. Se compararon tres diseños, un resumen barato de los dos caminos, una revisión completa de cada camino, y los dos juntos.",
       "faster_where_es": "Aquí importa qué programas se aceptan, no la velocidad; las seis pruebas de velocidad producen exactamente el mismo programa que antes. El resumen solo arregla 8 de los 11 programas, y mirar cada camino arregla los 11 pero se rinde con 8 o más if seguidos. Juntos arreglan los 11 y resuelven 24 seguidos en unos 0,03 segundos. Revisar un programa tarda un 7 % más de media. El peor caso que construimos, 64 if seguidos sin nada que se pueda demostrar, tarda 3,6 segundos en vez de 0,04. Tres de los 24 borradores siguen fallando porque les falta una declaración, que es un error del programa."
@@ -397,6 +607,7 @@
       "title": "Loops with an if, many elements at a time",
       "date": "2027-01-01 15:55",
       "verdict": "promising",
+      "milestone": 1,
       "summary": "A loop that contains an if was about 8 times slower than the same loop written with the select function, because the compiler handled its elements one by one. Now it computes both sides for many elements at once and keeps the right result. At 1,000 elements 16 of 19 common loops run 2.7 to 84 times as fast as before, and 12 of them beat the best of gcc, clang and Rust. Three loops did not change and remain behind, and loops of up to 7 elements can be up to 1.9 ns slower.",
       "model": "claude-opus-5-6 (configured id; the serving model may differ)",
       "agent": "claude",
@@ -418,6 +629,7 @@
       "compared_with": "The same compiler before the change, and the same loops in C (gcc and clang) and Rust at their highest normal settings, on 1,000 elements with a condition that holds for 0, 1, 10, 50 and 100% of them. We chose the 19 loops ourselves, as examples of counting, adding, limiting, copying and searching.",
       "faster_where": "With 1,000 elements, 16 of the 19 loops run 2.7 to 84 times as fast as before. Against the best of C and Rust, six loops on single bytes are 1.4 to 18 times as fast, and the ten others between 0.78 and 1.4 times. Three loops did not get faster. Two do a lot of work behind the condition, where gcc is up to 6.7 times as fast because it can skip groups that need no work; one looks for the position of the largest element, where we reach 0.45 to 0.78 times the best. With 7 elements or fewer and a condition that almost never holds, loops take up to 1.9 billionths of a second more than before. All on one shared machine.",
       "title_es": "Bucles con un if, muchos elementos a la vez",
+      "result_es": "16 de 19 bucles con if, de 2,7 a 84 veces más rápidos que antes con 1.000 elementos.",
       "how_es": "Un procesador puede trabajar con hasta 32 números en una sola instrucción, pero no si cada uno puede seguir un camino distinto. Ahora el compilador calcula los dos caminos para todos y deja que la condición elija cada resultado. Eso solo es seguro si nada puede salir mal en el camino que no debía ejecutarse, así que antes debe demostrar que todos los elementos que toca existen, sin usar la condición. También estima si el trabajo extra compensa y, si no, deja el bucle como estaba.",
       "compared_with_es": "El mismo compilador antes del cambio, y los mismos bucles en C (gcc y clang) y Rust con sus ajustes normales más altos, con 1.000 elementos y una condición que se cumple en el 0, 1, 10, 50 y 100 % de ellos. Los 19 bucles los elegimos nosotros, como ejemplos de contar, sumar, limitar, copiar y buscar.",
       "faster_where_es": "Con 1.000 elementos, 16 de los 19 bucles van entre 2,7 y 84 veces más rápido que antes. Frente al mejor de C y Rust, seis bucles sobre bytes van entre 1,4 y 18 veces más rápido, y los otros diez entre 0,78 y 1,4 veces. Tres bucles no mejoran. Dos hacen mucho trabajo detrás de la condición, y ahí gcc es hasta 6,7 veces más rápido porque sabe saltarse los grupos que no lo necesitan; el tercero busca la posición del elemento mayor, y nos quedamos entre 0,45 y 0,78 veces el mejor. Con 7 elementos o menos y una condición que casi nunca se cumple, los bucles tardan hasta 1,9 milmillonésimas de segundo más que antes. Todo en una sola máquina compartida."
