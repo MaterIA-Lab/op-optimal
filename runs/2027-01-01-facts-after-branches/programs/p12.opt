@@ -1,0 +1,22 @@
+//! out: 2 0 1 0 0 0 0 0 0 3 
+// Buckets are 10 wide: 0..10, 10..20, ... Values outside 0..100 go to the last one.
+fn histogram(n: i64, a: &[i32; n], hist: &mut [i64; 10]) {
+    for b in 0..10 { hist[b] = 0; }
+    for i in 0..n {
+        let v = a[i];
+        var bucket: i64{0..10} = 9;
+        if 0 <= v && v < 100 { bucket = i64(v / 10); }
+        hist[bucket] = hist[bucket] +% 1;
+    }
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 6];
+        let hist = alloc [i64; 10];
+        a[0] = 3; a[1] = 9; a[2] = 25; a[3] = 99; a[4] = -4; a[5] = 1000;
+        histogram(_, &a, &mut hist);
+        for i in 0..10 { print_i64(hist[i]); print(_, " "); }
+        newline();
+    }
+    return 0;
+}

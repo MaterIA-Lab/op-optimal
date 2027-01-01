@@ -1,0 +1,16 @@
+//! out: 2
+fn index_of_largest(n: i64{1..}, a: &[i32; n]) -> i64{0..n} {
+    var best: i64{0..n} = 0;
+    for i in 1..n {
+        if a[i] > a[best] { best = i; }
+    }
+    return best;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 5];
+        a[0] = 4; a[1] = 11; a[2] = 25; a[3] = 10; a[4] = 12;
+        print_i64(index_of_largest(_, &a)); newline();
+    }
+    return 0;
+}

@@ -1,0 +1,28 @@
+//! out: 9 8 5 4 7 1 
+// Max-heap: moves a[start] down until both children are no larger.
+fn sift_down(n: i64{1..1000000000}, a: &mut [i32; n], start: i64{0..n}) {
+    let x = a[start];
+    var i: i64{0..n} = start;
+    var moving: bool = true;
+    while moving && 2 * i + 1 < n {
+        var child: i64{0..n} = 2 * i + 1;
+        if child + 1 < n && a[child + 1] > a[child] { child = child + 1; }
+        if a[child] > x {
+            a[i] = a[child];
+            i = child;
+        } else {
+            moving = false;
+        }
+    }
+    a[i] = x;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 6];
+        a[0] = 4; a[1] = 9; a[2] = 5; a[3] = 8; a[4] = 7; a[5] = 1;
+        sift_down(_, &mut a, 0);
+        for i in 0..6 { print_i64(i64(a[i])); print(_, " "); }
+        newline();
+    }
+    return 0;
+}

@@ -1,0 +1,8 @@
+//! error: E-PROOF
+//! says: loop invariant after an iteration
+//! note: not proved when: the `if` at 6:64 is taken
+// The count can grow faster than `i`, but only in one of the branches.
+fn f(n: i64, a: &[i64; n]) {
+    var c: i64 = 0; for i in 0..n invariant 0 <= c && c <= i { if a[i] > 0 { c = c + 2; } }
+}
+fn main() -> i32 { return 0; }

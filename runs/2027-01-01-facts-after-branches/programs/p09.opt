@@ -1,0 +1,17 @@
+//! out: 0 0 77 255 255 
+fn clamp_to_bytes(n: i64, a: &[i32; n], out: &mut [u8; n]) {
+    for i in 0..n {
+        out[i] = u8(min(max(a[i], 0), 255));
+    }
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 5];
+        let b = alloc [u8; 5];
+        a[0] = -5; a[1] = 0; a[2] = 77; a[3] = 255; a[4] = 3000;
+        clamp_to_bytes(_, &a, &mut b);
+        for i in 0..5 { print_i64(i64(b[i])); print(_, " "); }
+        newline();
+    }
+    return 0;
+}

@@ -1,0 +1,19 @@
+//! out: 14
+fn max_window_sum(n: i64, a: &[i32; n], w: i64) -> i64 requires 1 <= w, w <= n {
+    var sum: i64 = 0;
+    for i in 0..w { sum = sum +% i64(a[i]); }
+    var best: i64 = sum;
+    for i in w..n {
+        sum = sum +% i64(a[i]) -% i64(a[i - w]);
+        best = max(best, sum);
+    }
+    return best;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 6];
+        a[0] = 2; a[1] = 1; a[2] = 5; a[3] = 1; a[4] = 8; a[5] = -3;
+        print_i64(max_window_sum(_, &a, 3)); newline();
+    }
+    return 0;
+}

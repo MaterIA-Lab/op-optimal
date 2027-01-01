@@ -1,0 +1,106 @@
+//! out: 3 2 7 4 1 -1 5 30 2 9 6 1 0 12 5
+// What both sides of a branch leave behind is known after it, whatever form the branch has.
+fn count_over(n: i64, a: &[i64; n], limit: i64) -> i64 ensures 0 <= result, result <= max(n, 0) {
+    var count: i64 = 0;
+    for i in 0..n invariant 0 <= count && count <= i { if a[i] > limit { count = count + 1; } }
+    return count;
+}
+fn lower_bound(n: i64, a: &[i64; n], key: i64) -> i64 ensures 0 <= result, result <= n {
+    var lo: i64 = 0; var hi: i64 = n;
+    while lo < hi invariant 0 <= lo && lo <= hi && hi <= n {
+        let mid = lo + (hi - lo) / 2;
+        if a[mid] < key { lo = mid + 1; } else { hi = mid; }
+    }
+    return lo;
+}
+// The order of the results, which no single branch shows.
+fn sorted_top(x: i64, y: i64, z: i64) -> i64 {
+    var a: i64 = x; var b: i64 = y; var c: i64 = z;
+    if a > b { let t = a; a = b; b = t; }
+    if b > c { let t = b; b = c; c = t; }
+    if a > b { let t = a; a = b; b = t; }
+    prove a <= b && b <= c;
+    prove c >= x && c >= y && c >= z;
+    return c;
+}
+// A flag remembers what was true when it was set.
+fn flagged(n: i64, a: &[i64; n], key: i64) -> i64 {
+    var found: bool = false; var at: i64 = 0;
+    for i in 0..n invariant !found || (0 <= at && at < n) {
+        if a[i] == key { found = true; at = i; }
+    }
+    if found { return a[at]; }
+    return -1;
+}
+fn kept_condition(n: i64, a: &[i64; n], i: i64) -> i64 {
+    let inside = 0 <= i && i < n;
+    if inside { return a[i]; }
+    return -1;
+}
+// A loop that leaves early: what held at the `break`, or the end.
+fn search(n: i64, a: &[i64; n], key: i64) -> i64 {
+    var i: i64 = 0;
+    while i < n invariant 0 <= i { if a[i] == key { break; } i = i + 1; }
+    if i < n { return a[i]; }
+    return -1;
+}
+fn nearest(n: i64{1..}, a: &[i64; n]) -> i64 {
+    var k: i64 = 0;
+    for i in 0..n invariant 0 <= k && k <= i { if a[i] == 2 { k = i; break; } if k < i { k = k + 1; } }
+    return k;
+}
+// Without knowing that the loop has a turn.
+fn no_turns(a: i64{0..100}, b: i64{0..100}) -> i64 {
+    var x: i64 = a;
+    for i in a..b invariant x <= i && x >= a { x = x + 1; }
+    prove x <= 99 && x >= a;
+    return x;
+}
+fn choose(c: bool, x: i64{0..10}, y: i64{5..50}) -> i64 {
+    let v = select(c, x, y); let w = min(v, 30); let u = max(w, 2);
+    prove u >= 2 && u <= 30;
+    prove !(x >= 7) || v >= 5;
+    return u;
+}
+fn either_side(x: i64) -> i64 {
+    if x < 0 || x > 100 { return 2; }
+    var d: i64 = x;
+    if x != 50 { d = x - 50; } else { d = 1; }
+    return 100 / d;
+}
+fn nested(x: i64{0..100}, y: i64{0..100}) -> i64 {
+    var r: i64 = 0;
+    if x < y { if y < 50 { r = y - x; } else if x > 10 { r = x; } else { r = 1; } } else { r = x - y; }
+    prove 0 <= r && r < 100;
+    return r;
+}
+// A value used in a product: the case replaces it there too.
+fn cell(w: i64{1..100}, h: i64{1..100}, grid: &[i64; h * w], x: i64{0..w}, y: i64{0..h}, down: bool) -> i64 {
+    var row: i64 = y;
+    if down && y + 1 < h { row = y + 1; }
+    return grid[row * w + x];
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i64; 5];
+        a[0] = 1; a[1] = 2; a[2] = 4; a[3] = 7; a[4] = 9;
+        print_i64(count_over(_, &a, 2)); print(_, " ");
+        print_i64(lower_bound(_, &a, 3)); print(_, " ");
+        print_i64(sorted_top(4, 7, 5)); print(_, " ");
+        print_i64(flagged(_, &a, 4)); print(_, " ");
+        print_i64(kept_condition(_, &a, 0)); print(_, " ");
+        print_i64(search(_, &a, 3)); print(_, " ");
+        print_i64(no_turns(2, 5)); print(_, " ");
+        print_i64(choose(false, 3, 49)); print(_, " ");
+        print_i64(either_side(100)); print(_, " ");
+        print_i64(search(_, &a, 9)); print(_, " ");
+        print_i64(nested(4, 10)); print(_, " ");
+        print_i64(nearest(_, &a)); print(_, " ");
+        print_i64(nested(5, 5)); print(_, " ");
+        let g = alloc [i64; 12];
+        for i in 0..12 { g[i] = i + 1; }
+        print_i64(cell(4, 3, &g, 3, 1, true)); print(_, " ");
+        print_i64(no_turns(5, 2)); newline();
+    }
+    return 0;
+}

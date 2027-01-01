@@ -1,0 +1,5 @@
+//! error: E-PROOF
+//! says: `prove` statement
+//! note: the left side is larger at
+fn f(x: i64, y: i64) { if x != y { prove x < y; } }
+fn main() -> i32 { return 0; }

@@ -1,0 +1,6 @@
+//! error: E-PROOF
+//! says: precondition of `f`
+//! note: not proved when
+fn f(x: i64, y: i64) requires x > y || y == 0 { }
+fn g(x: i64, y: i64) { if x >= y { f(x, y); } }
+fn main() -> i32 { return 0; }

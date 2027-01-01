@@ -1,0 +1,11 @@
+//! error: E-PROOF
+//! says: index into `a` is not negative
+//! note: the loop ends by the `break` at 7:62
+// At the `break` the variable is one less than what the invariant allows.
+fn f(n: i64, a: &[i64; n]) -> i64 {
+    var i: i64 = 0;
+    while i < n invariant 0 <= i { if a[i] == 0 { i = i - 1; break; } i = i + 1; }
+    if i < n { return a[i]; }
+    return 0;
+}
+fn main() -> i32 { return 0; }

@@ -1,0 +1,5 @@
+//! error: E-PROOF
+//! says: `prove` statement
+//! note: the condition of `select` at
+fn f(c: bool, x: i64{0..10}, y: i64{5..50}) { let v = select(c, x, y); prove c || v >= 6; }
+fn main() -> i32 { return 0; }

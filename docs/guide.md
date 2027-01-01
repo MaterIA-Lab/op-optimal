@@ -35,6 +35,9 @@ fn main() -> i32 effects io, alloc {
 - No space before `{` in a range type. `i64 {` starts a block.
 - `let` cannot change, `var` can. Names cannot be reused while they are visible.
 - Arrays are created with `alloc`, inside a `region`, and start at zero. They cannot be returned: the caller allocates and passes `&mut`.
+- `if c { } else if d { } else { }`, `while c { }`, `break` and `continue` work as in Rust, without parentheses.
+- A string such as `"abc"` is only an argument: it passes as `&[u8; n]`, with `_` for `n`.
+- `print_i64`, `print_u64` and `print_f64` need `effects io, alloc` (the last one also `trap`); `print` and `newline` only `io`.
 - `_` as an argument means "the length of the array I am passing".
 
 ## Coming from C or Rust
@@ -67,7 +70,7 @@ If it is right, state the missing fact. In order of preference:
 
 1. **A range type** on the parameter or variable: `var at: i64{0..n} = 0;`
 2. **`requires`**, when it relates several parameters. The caller must prove it.
-3. **`invariant`**, for what stays true in every iteration of a loop.
+3. **`invariant`**, for what stays true in every iteration of a loop. A variable that the loop changes is otherwise known only by its range type.
 4. **`check`**, when only the run can tell, for example with input. The function must declare `effects trap`.
 
 ```opt
@@ -82,7 +85,7 @@ fn sum_range(n: i64, a: &[i64; n], lo: i64, hi: i64) -> i64 requires 0 <= lo, hi
 fn count_over(n: i64{0..1000}, a: &[i64; n], limit: i64) -> i64 {
     var count: i64 = 0;
     for i in 0..n invariant 0 <= count && count <= i {
-        count = count + select(a[i] > limit, 1, 0);
+        if a[i] > limit { count = count + 1; }
     }
     return count;
 }
@@ -96,8 +99,6 @@ fn main() -> i32 effects io, alloc {
     return 0;
 }
 ```
-
-**Known limit.** After an `if` that assigns a variable, the compiler forgets how it relates to other variables and keeps only its range. `if a[i] > limit { count = count + 1; }` in the loop above is correct but rejected, and the message can say both "needed: count >= 0" and "known: count >= 0", because the name stands for the value before and after the `if`. Use `select`, as above.
 
 4, with a value the compiler knows nothing about:
 
@@ -113,6 +114,75 @@ fn main() -> i32 effects alloc, trap {
     region { let a = alloc [i32; 4]; return pick(_, &a, 9); }
 }
 ```
+
+### What is known after a branch or a loop
+
+Write the `if`, the flag or the `break` you would write anyway. After it, the compiler knows what holds on every path, and proves each path by itself.
+
+```opt
+//! out: 2 7 -1
+// Binary search: each branch moves one end, and the invariant holds after both.
+fn lower_bound(n: i64, a: &[i64; n], key: i64) -> i64 ensures 0 <= result, result <= n {
+    var lo: i64 = 0;
+    var hi: i64 = n;
+    while lo < hi invariant 0 <= lo && lo <= hi && hi <= n {
+        let mid = lo + (hi - lo) / 2;
+        if a[mid] < key { lo = mid + 1; } else { hi = mid; }
+    }
+    return lo;
+}
+// A flag: `at` is an index whenever `found` is true. `||` says so in the invariant.
+fn last_equal(n: i64, a: &[i64; n], key: i64) -> i64 {
+    var found: bool = false;
+    var at: i64 = 0;
+    for i in 0..n invariant !found || (0 <= at && at < n) {
+        if a[i] == key { found = true; at = i; }
+    }
+    if found { return a[at]; }
+    return -1;
+}
+// A `break`: the loop ended there or at its condition, and `i < n` tells which.
+fn first_above(n: i64, a: &[i64; n], limit: i64) -> i64 {
+    var i: i64 = 0;
+    while i < n invariant 0 <= i {
+        if a[i] > limit { break; }
+        i = i + 1;
+    }
+    if i < n { return a[i]; }
+    return -1;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i64; 4];
+        a[0] = 1; a[1] = 3; a[2] = 7; a[3] = 9;
+        print_i64(lower_bound(_, &a, 5)); print(_, " ");
+        print_i64(last_equal(_, &a, 7)); print(_, " ");
+        print_i64(first_above(_, &a, 20)); newline();
+    }
+    return 0;
+}
+```
+
+When one path fails, the notes name it. Here the count grows by 2, so `count <= i` breaks when the `if` is taken. `count@2` is the value of `count` before the `if`:
+
+```opt
+//! error: E-PROOF
+//! says: cannot prove loop invariant after an iteration
+//! note: not proved when: the `if` at 7:9 is taken
+fn twice(n: i64, a: &[i64; n]) -> i64 {
+    var count: i64 = 0;
+    for i in 0..n invariant 0 <= count && count <= i {
+        if a[i] > 0 { count = count + 2; }
+    }
+    return count;
+}
+fn main() -> i32 { return 0; }
+```
+
+Two habits help:
+
+- A condition on an array element teaches nothing about the element, because the array may change. Name it: `let v = a[i]; if 0 <= v && v < n { b[v] = 1; }`.
+- `select(c, x, y)` computes both `x` and `y`, so `select(y != 0, x / y, 0)` is an error: use an `if`.
 
 ## Writing fast code
 

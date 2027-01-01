@@ -25,7 +25,7 @@ PRE = {"h_clamp": lambda x, y: 0 <= y < 1000, "h_mid": lambda x, y: 0 <= x < 100
        "h_mod": lambda x, y: x >= 0 and 0 <= y < 100, "h_dec": lambda x, y: 0 <= x < 1000 and 0 <= y < 100 and (x > y or y == 0)}
 
 class Gen:
-    def __init__(s, seed): s.r = random.Random(seed); s.n = 0; s.vars = {}; s.mut = {}; s.arr = {}; s.loop = 0; s.points = 0; s.seen = {}; s.steps = 0
+    def __init__(s, seed): s.r = random.Random(seed); s.n = 0; s.vars = {}; s.mut = {}; s.arr = {}; s.loop = 0; s.points = 0; s.seen = {}; s.steps = 0; s.flags = {}
     def name(s): s.n += 1; return f"v{s.n}"
     def lit(s, t):
         lo, hi = T[t]; r = s.r
@@ -88,19 +88,20 @@ class Gen:
             a, fa = s.cond(d - 1); b, fb = s.cond(d - 1); o = r.choice(["&&", "||"])
             return f"({a} {o} {b})", (lambda e: fa(e) and fb(e)) if o == "&&" else (lambda e: fa(e) or fb(e))
         if d > 0 and r.random() < .15: a, fa = s.cond(d - 1); return f"!({a})", lambda e: not fa(e)
+        if s.flags and r.random() < .25: v = r.choice(sorted(s.flags)); return v, lambda e: e[v]
         t = r.choice(sorted(set(s.vars.values())) or list(T)); a, fa = s.expr(t, min(d, 1)); b, fb = s.expr(t, min(d, 1)); o = r.choice(["<", "<=", ">", ">=", "==", "!="])
         import operator as O
         g = {"<": O.lt, "<=": O.le, ">": O.gt, ">=": O.ge, "==": O.eq, "!=": O.ne}[o]
         return f"({a} {o} {b})", lambda e: g(fa(e), fb(e))
     def point(s, ind):
         """A place where a false statement may go; the evaluator records what it sees there."""
-        i = s.points; s.points += 1; vs = dict(s.vars)
+        i = s.points; s.points += 1; vs = {**s.vars, **{f: "bool" for f in s.flags}}
         def g(e): s.seen.setdefault(i, (vs, []))[1].append({v: e[v] for v in vs})
         return f"@{i}@", g
     def block(s, n, d, ind):
-        keep = dict(s.vars); out = []
+        keep, flags = dict(s.vars), dict(s.flags); out = []
         for _ in range(n): out += [s.stmt(d, ind), s.point(ind)]
-        s.vars = keep
+        s.vars, s.flags = keep, flags
         def run(e):
             s.steps += 1
             if s.steps > 3000: raise Stop()
@@ -120,6 +121,14 @@ class Gen:
         live = [v for v in s.vars if v in s.mut]
         # Inside branches and loops, reassign outer variables often: that is where facts are merged.
         nested = ind > 1 and live and r.random() < .5
+        if r.random() < .12:
+            # A bool that keeps what a condition said, tested later.
+            c, f = s.cond(1); old = [v for v in s.flags if s.flags[v]]
+            n = r.choice(old) if old and r.random() < .6 else s.name(); new = n not in s.flags; w = r.choice(["let", "var", "var"])
+            if r.random() < .3: c, f = r.choice([("true", lambda e: True), ("false", lambda e: False)])
+            if new: s.flags[n] = w == "var"
+            def g(e): e[n] = f(e)
+            return f"{p}{w + ' ' if new else ''}{n}{': bool' if new else ''} = {c};", g
         if (k < .4 or not s.vars) and not nested:
             t = r.choice(["i64"] * 6 + list(T)); ty, ok = s.rtype(t); a, f = s.expr(t, 2); n = s.name(); w = r.choice(["let", "var"])
             s.vars[n] = t
@@ -229,6 +238,14 @@ class Gen:
     def lie(s):
         """A point that is reached and a statement that is false in at least one visit."""
         r = s.r; i = r.choice(sorted(s.seen)); vs, envs = s.seen[i]
+        if r.random() < .7: return s.false_at(i, vs, envs)
+        # Two statements that are false in the same visit: one or the other.
+        one = [r.choice(envs)]; a, b = s.false_at(i, vs, one), s.false_at(i, vs, one)
+        return a and b and (i, f"({a[1]}) || ({b[1]})", None)
+    def false_at(s, i, vs, envs):
+        r = s.r; flags = sorted(v for v in vs if vs[v] == "bool"); vs = {v: t for v, t in vs.items() if t != "bool"}
+        if flags and (not vs or r.random() < .3):
+            v = r.choice(flags); x = r.choice(envs)[v]; return i, f"!{v}" if x else v, None
         if not vs: return None
         changing = sorted(v for v in vs if v in s.mut)
         v = r.choice(changing if changing and r.random() < .6 else sorted(vs)); hi, lo = max(e[v] for e in envs), min(e[v] for e in envs); k = r.random()
@@ -260,7 +277,6 @@ def one(seed):
     g = Gen(seed); head, body = g.function()
     lies = [l for l in (g.lie() for _ in range(COPIES)) if l] if g.seen else []
     if not lies: return seed, 0, [], None
-    for _, _, f in lies: pass
     helpers = "\n".join(h[3] for h in HELP) + "\n"
     try: base = check(helpers + f"fn f{head} {{\n{render(body)}\n}}\n")
     except subprocess.TimeoutExpired: return seed, 0, [], "timeout"

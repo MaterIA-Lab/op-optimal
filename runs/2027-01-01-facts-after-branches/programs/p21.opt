@@ -1,0 +1,16 @@
+//! out: 6 -1
+fn find_pattern(n: i64{0..1000000000}, text: &[u8; n], m: i64{0..1000000000}, pattern: &[u8; m]) -> i64 {
+    for i in 0..n - m + 1 {
+        var j: i64 = 0;
+        while j < m && text[i + j] == pattern[j] invariant 0 <= j && j <= m {
+            j = j + 1;
+        }
+        if j == m { return i; }
+    }
+    return -1;
+}
+fn main() -> i32 effects io {
+    print_i64(find_pattern(_, "hello world", _, "wor")); print(_, " ");
+    print_i64(find_pattern(_, "hello world", _, "word")); newline();
+    return 0;
+}

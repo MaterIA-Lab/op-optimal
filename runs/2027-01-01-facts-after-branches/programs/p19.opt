@@ -1,0 +1,19 @@
+//! out: 2 5
+fn lower_bound(n: i64, a: &[i32; n], key: i32) -> i64 ensures 0 <= result, result <= n {
+    var lo: i64 = 0;
+    var hi: i64 = n;
+    while lo < hi invariant 0 <= lo && lo <= hi && hi <= n {
+        let mid = lo + (hi - lo) / 2;
+        if a[mid] < key { lo = mid + 1; } else { hi = mid; }
+    }
+    return lo;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 5];
+        a[0] = 1; a[1] = 3; a[2] = 5; a[3] = 5; a[4] = 8;
+        print_i64(lower_bound(_, &a, 4)); print(_, " ");
+        print_i64(lower_bound(_, &a, 9)); newline();
+    }
+    return 0;
+}

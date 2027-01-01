@@ -1,0 +1,10 @@
+//! error: E-PROOF
+//! says: `prove` statement
+//! note: has no turns
+// If a >= b the loop does nothing and x stays at 0.
+fn f(a: i64{0..100}, b: i64{0..100}) {
+    var x: i64 = 0;
+    for i in a..b invariant x >= i - a { x = i - a + 1; }
+    prove x >= 1;
+}
+fn main() -> i32 { return 0; }

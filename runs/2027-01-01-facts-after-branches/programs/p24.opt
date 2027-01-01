@@ -1,0 +1,21 @@
+//! out: 2
+// The counter stays within 0..100, both included.
+fn saturating_count(n: i64, a: &[i32; n]) -> i32{0..101} {
+    var level: i32{0..101} = 0;
+    for i in 0..n {
+        if a[i] > 0 {
+            level = min(level + 1, 100);
+        } else if a[i] < 0 {
+            level = max(level - 1, 0);
+        }
+    }
+    return level;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 6];
+        a[0] = -3; a[1] = 5; a[2] = 2; a[3] = 0; a[4] = -1; a[5] = 9;
+        print_i64(i64(saturating_count(_, &a))); newline();
+    }
+    return 0;
+}

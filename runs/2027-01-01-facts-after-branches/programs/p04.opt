@@ -1,0 +1,22 @@
+//! out: 1 2 4 5 9 
+fn insertion_sort(n: i64, a: &mut [i32; n]) {
+    for i in 1..n {
+        let x = a[i];
+        var j: i64 = i;
+        while j > 0 && a[j - 1] > x invariant 0 <= j && j <= i {
+            a[j] = a[j - 1];
+            j = j - 1;
+        }
+        a[j] = x;
+    }
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 5];
+        a[0] = 5; a[1] = 2; a[2] = 9; a[3] = 1; a[4] = 4;
+        insertion_sort(_, &mut a);
+        for i in 0..5 { print_i64(i64(a[i])); print(_, " "); }
+        newline();
+    }
+    return 0;
+}

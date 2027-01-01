@@ -1,0 +1,16 @@
+//! out: -1 0 1
+fn compare(n: i64, a: &[u8; n], m: i64, b: &[u8; m]) -> i32{-1..2} {
+    for i in 0..min(n, m) {
+        if a[i] < b[i] { return -1; }
+        if a[i] > b[i] { return 1; }
+    }
+    if n < m { return -1; }
+    if n > m { return 1; }
+    return 0;
+}
+fn main() -> i32 effects io {
+    print_i64(i64(compare(_, "abc", _, "abd"))); print(_, " ");
+    print_i64(i64(compare(_, "abc", _, "abc"))); print(_, " ");
+    print_i64(i64(compare(_, "abcd", _, "abc"))); newline();
+    return 0;
+}
