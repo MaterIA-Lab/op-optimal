@@ -2,7 +2,7 @@
 
 A living summary of what has been tried and what was learned, written for people. The detailed, agent-oriented state is in [notes/agent-brief.md](notes/agent-brief.md). The final summary will go in [SUMMARY.md](SUMMARY.md) when the project closes.
 
-_Last updated: 2026-12-31._
+_Last updated: 2027-01-01._
 
 ## Where we are
 
@@ -10,9 +10,9 @@ A review on 31 December found **three memory-safety bugs** in the optimiser: pro
 
 A second review the same day went through the parts nobody had checked. It found three more bugs, none of them in the proofs: one gave wrong results, one crashed programs with more than about 500 parameters, one crashed the compiler ([details](runs/2026-12-31-translation-audit/)). All are fixed. Hours later one of the new tests found a seventh, in a part we had just called clean: an assignment made in both branches of an `if` could be lost ([details](runs/2026-12-31-lost-assignment/)). It is fixed too. An eighth came with the new instruction rules and was in the published compiler for about two and a half hours: some 64-bit results lost their upper half ([details](runs/2026-12-31-constant-type/)). Two independently written test generators, run together, found it.
 
-There is a working compiler. It turns Optimal programs into small Linux programs (the image blur is 2.4 KB) without any other tool underneath. On six small tests it is **slightly ahead on average** of the fastest of gcc, clang and Rust: 1.065× in the latest measurement, on one machine. It is faster on the image blur (1.29×), the matrix product (1.20×) and SHA-256 (1.04×), equal on following pointers (1.00×), and slower on the sparse product (0.96×) and the prime sieve (0.95×). The goal asks for an average of at least 1.00× and no test under 0.90×. **This is the first measurement that meets both, but it is one shared machine.** It needs a second machine and a dedicated one before we call it met.
+There is a working compiler. It turns Optimal programs into small Linux programs (the image blur is 2.4 KB) without any other tool underneath. On six small tests it is **slightly ahead on average** of the fastest of gcc, clang and Rust: 1.065× and 1.069× on two machines. It is faster on the image blur (1.30×), the matrix product (1.20×) and SHA-256 (1.04×), equal on following pointers (1.00×), and slower on the sparse product and the prime sieve (both 0.96×). The goal asks for an average of at least 1.00× and no test under 0.90×. **Two machines now meet both, but they are shared with other users.** It needs a dedicated one before we call it met ([latest measurement](runs/2027-01-01-reductions/)).
 
-**The machine matters.** The version before the two latest changes was measured on two processors: 1.01× on average on one, where the matrix product (0.88×) was the slowest, and 1.00× on the other, where the sparse product (0.88×) was. Those two changes have only been measured on the second.
+**The machine matters.** An earlier version was measured on two processors: 1.01× on average on one, where the matrix product (0.88×) was the slowest, and 1.00× on the other, where the sparse product (0.88×) was. The first of those has not been measured since.
 
 ## What works so far
 
@@ -22,31 +22,33 @@ There is a working compiler. It turns Optimal programs into small Linux programs
 - **Using that knowledge.** Loops are vectorised without first testing whether arrays overlap, because the language already rules it out. 
 - **Four turns between two questions.** Small vector loops now repeat their work four times before asking whether to go on. The matrix product takes 2.47 ms instead of 3.13; the best reference takes 2.97. Small loops outside our tests gain up to 2.3× if the data fits in the fastest memory; very short ones lose up to 8% ([details](runs/2026-12-31-unrolling/)).
 - **Not reading twice.** If one turn of a loop has a value that a later turn needs, the compiler keeps it instead of going back to memory. The sparse product runs 1.08 times and SHA-256 1.05 times as fast; loops outside our tests that build on their previous result, such as running totals, 1.5 to 4.2 times from 16 steps on ([details](runs/2026-12-31-carried-values/)).
-- **Finding our own bugs.** A program generator compares the compiler with a separate, simple interpreter. It found several real bugs on the first day. It could not reach three others, because it only wrote very simple loops; it now writes many more shapes, loops that never end included, and the last 12,000 programs matched. Its arrays were too short to test the newest loops, so we made them longer.
-- **The compiler checks itself more.** It retraces where every number is kept in the processor, for every program, and writes nothing if one is out of place. A second generator tries to make it prove false statements: it found one real bug, and since the fix none of 556,887 was accepted. We also broke the compiler on purpose in 97 places, and the tests noticed every one. We chose those places ourselves, so that is not a guarantee.
+- **Adding up many elements at a time.** Loops that add, count, or look for the largest or smallest element now keep many partial results side by side. With 1,000 elements they run 4 to 27 times as fast as before, and between 0.91 and 6.9 times as fast as the best of C and Rust; with 3 elements nothing is gained, and one case loses 11%. Whole numbers need nothing new. For numbers with decimals the order can change the last digits, so the program must ask for it, by writing `+~` instead of `+` ([details](runs/2027-01-01-reductions/)).
+- **Finding our own bugs.** A program generator compares the compiler with a separate, simple interpreter. It found several real bugs on the first day. It could not reach three others, because it only wrote very simple loops; it now writes many more shapes, loops that never end included, and the last 6,000 programs matched. Its arrays were too short to test the newest loops, so we made them longer. On 1 January it found two bugs in the new sums before they were published.
+- **The compiler checks itself more.** It retraces where every number is kept in the processor, for every program, and writes nothing if one is out of place. A second generator tries to make it prove false statements: it found one real bug, and since the fix none of 556,887 was accepted. We also broke the compiler on purpose in 115 places, and the tests noticed every one, seven of them only after we wrote more tests. We chose those places ourselves, so that is not a guarantee.
 
 ## What does not work
 
-- **The prime sieve (0.95×) and the sparse product (0.96×)** are a little behind the best reference on the latest machine. On another one the matrix product was, before the latest change.
+- **The prime sieve and the sparse product (both 0.96×)** are a little behind the best reference on the two latest machines. On another one the matrix product was, in an earlier version.
 - **Removing copies from SHA-256.** Four rounds per turn make it unnecessary to move its numbers around, but the program got 4.5% slower: this processor makes those moves for free. Dropped ([measurements](runs/2026-12-31-unrolling/)).
 - **Three ideas for instructions that gave nothing** were removed: one jump per loop turn instead of two, delaying a different copy, and moving each value next to its use ([measurements](runs/2026-12-31-scalar-selection/)).
 - **Aligning loops in memory** does not make our tests faster, although it is common practice. We also found that ours were never aligned, contrary to what we had written ([measurements](runs/2026-12-31-code-placement/)).
 - **"Proved" has limits.** Proofs and the use of registers are re-checked by small independent programs, but the optimisations and the rest of the compiler still have to be trusted.
-- **Missing:** structs, threads, the browser, network, sums in vector form, any system other than Linux on x86-64.
+- **Missing:** structs, threads, the browser, network, sums over elements found through an index in vector form, any system other than Linux on x86-64.
 
 ## What comes next
 
-Confirm the speed on a second machine and on a dedicated one. Then build the first demo: an image pipeline from one source for both native and browser. See [ROADMAP.md](ROADMAP.md).
+Confirm the speed on a dedicated machine. Then build the first demo: an image pipeline from one source for both native and browser. See [ROADMAP.md](ROADMAP.md).
 
 ## All experiments
 
 Generated from the run logs by `scripts/build_progress.py`. Newest first.
 
 <!-- RUNS:START -->
-11 runs: 5 promising, 6 diagnostic.
+12 runs: 6 promising, 6 diagnostic.
 
 | Date | Run | Verdict | Result | What we learned |
 |---|---|---|---|---|
+| 2027-01-01 04:00 | [Adding up an array many elements at a time](runs/2027-01-01-reductions/) | 🟡 promising | 11 loops that compute one value, at 1,000 elements 3.9× to 26.7× as fast as before and 0.91× to 6.94× the best reference; the six kernels compile to the same bytes, 1.069× overall on this host | Loops that add up, count, or look for the largest or smallest element now work on many elements at once. At 1,000 elements they run 4 to 27 times as fast as before, and between 0.91 and 6.9 times as fast as the best of gcc, clang and Rust. A second machine also meets the speed goal of the project, 1.069× on average over six tests, which these changes do not affect. |
 | 2026-12-31 22:42 | [Do not read again what the last turn already had](runs/2026-12-31-carried-values/) | 🟡 promising | 1.065× overall (before 1.043×), 0.95× to 1.29× per kernel; sparse product 0.96× (before 0.89×), SHA-256 1.04× (before 0.99×) | The compiler now keeps a value that one turn of a loop reads or writes if a later turn needs it again. The sparse product runs 1.08 times and SHA-256 1.05 times as fast, and the average over six tests is 1.065× the fastest of gcc, clang and Rust. For the first time no test is under the 0.90× floor of the goal, but on one shared machine only. |
 | 2026-12-31 21:15 | [Repeating the body of a loop, and copies that cost nothing](runs/2026-12-31-unrolling/) | 🟡 promising | matrix product 1.20× (before 0.95×); 1.040× overall (before 1.000×), 0.88× to 1.28× per kernel | Repeating small vector loops four times between two tests makes the matrix product 1.27 times as fast (3.13 to 2.47 ms) and the average over six tests 1.04× the fastest of gcc, clang and Rust, on one machine. The same idea made SHA-256 4.5% slower and was dropped there, because the copies it removes cost nothing on this processor. The sparse product, at 0.88×, is the only test under the 0.90× floor. |
 | 2026-12-31 17:00 | [Does it matter where the code is placed in memory?](runs/2026-12-31-code-placement/) | 🔎 diagnostic | same speed (1.001× the previous compiler), programs 11% smaller; SHA-256 1.19× reproduced | Loops were never aligned in memory as we believed, and aligning them for real makes nothing faster. Removing the alignment makes the six test programs 11% smaller at the same speed. A second machine also confirms the faster SHA-256 of the previous run. |

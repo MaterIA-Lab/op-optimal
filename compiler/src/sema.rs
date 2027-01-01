@@ -710,9 +710,13 @@ impl<'a> Cx<'a> {
         let t = self.f.ty[x as usize];
         if t.float() {
             let o = match op { Add => BO::FAdd, Sub => BO::FSub, Mul => BO::FMul, Div => BO::FDiv,
-                AddR | MulR => return err("E-TODO", pos, "`+~` and `*~` (reassociable float arithmetic) are specified but not implemented yet"),
+                AddR => BO::FAddR, MulR => BO::FMulR,
                 _ => return err("E-TYPE", pos, "this operator does not work on floats") };
             return Ok(self.emit(Op::Bin(o, x, y), t));
+        }
+        if t.int() && matches!(op, AddR | MulR) {
+            let (r, e) = if op == AddR { ("+~", "+") } else { ("*~", "*") };
+            return err("E-TYPE", pos, format!("`{r}` lets the compiler choose the order of float operations, and these are {}; write `{e}` (exact) or `{e}%` (wrapping), whose results never depend on the order", t.name()));
         }
         if t == P::Bool { let o = match op { And => BO::And, Or => BO::Or, Xor => BO::Xor, _ => return err("E-TYPE", pos, "this operator does not work on bools") }; return Ok(self.emit(Op::Bin(o, x, y), t)); }
         let ((a, b), (c, d)) = (self.iv(x), self.iv(y));

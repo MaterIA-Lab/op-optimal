@@ -1,0 +1,31 @@
+//! out: -2062729666 -2119232319 2140813768 2140813768 -2119232319 229831364951 -14564693973 3524585718391757199 1136955964536575269 48246467211 18296760630360713422 92694865739326208 1870581364
+//! stress: 12
+// Loops that look like reductions, or whose lanes look wide enough, and are not. The expected numbers
+// come from a compiler that does these loops one element at a time.
+fn main() -> i32 effects io, alloc {
+    region {
+        let n: i64 = 101;
+        let a = alloc [i32; n]; let b = alloc [i32; n]; let p = alloc [u32; n]; let w = alloc [i64; n]; let u = alloc [u64; n];
+        for i in 0..n { a[i] = i32%((i +% 1) *% 2654435761); b[i] = i32%(i *% 40503661 +% 77); p[i] = u32%((i +% 9) *% 3654435761); w[i] = (i +% 1) *% -7046029254386353131; u[i] = u64%(w[i]) ^ 77; }
+        // The difference is taken from the element, so the sign changes on every turn.
+        var d: i32 = 5; for i in 0..n { d = a[i] -% d; } print_i64(i64(d)); print(_, " ");
+        // The same comparison written four ways: smallest, largest, largest, smallest.
+        var s1: i32 = 9; for i in 0..n { s1 = select(a[i] > s1, s1, a[i]); } print_i64(i64(s1)); print(_, " ");
+        var s2: i32 = 9; for i in 0..n { s2 = select(a[i] > s2, a[i], s2); } print_i64(i64(s2)); print(_, " ");
+        var s3: i32 = 9; for i in 0..n { s3 = select(s3 > a[i], s3, a[i]); } print_i64(i64(s3)); print(_, " ");
+        var s4: i32 = 9; for i in 0..n { s4 = select(s4 > a[i], a[i], s4); } print_i64(i64(s4)); print(_, " ");
+        // Products cut to 32 bits before they are added in 64.
+        var c1: u64 = 0; for i in 0..n { c1 = c1 +% u64(p[i] *% p[i]); } print_u64(c1); print(_, " ");
+        var c2: i64 = 0; for i in 0..n { c2 = c2 +% i64(a[i] *% b[i]); } print_i64(c2); print(_, " ");
+        // 64-bit lanes: products of wide numbers, shifts and truncations of negative ones.
+        var e1: i64 = 0; for i in 0..n { e1 = e1 +% w[i] *% w[i]; } print_i64(e1); print(_, " ");
+        var e2: i64 = 0; for i in 0..n { e2 = e2 +% (w[i] >> 3); } print_i64(e2); print(_, " ");
+        var e3: i64 = 0; for i in 0..n { e3 = e3 +% i64(i32%(w[i])); } print_i64(e3); print(_, " ");
+        // Numbers on both sides of 2^63.
+        var t1: u64 = 1; for i in 0..n { t1 = max(t1, u[i]); } print_u64(t1); print(_, " ");
+        var t2: u64 = 18446744073709551615; for i in 0..n { t2 = min(t2, u[i]); } print_u64(t2); print(_, " ");
+        // The sum before this element goes into the next one.
+        var q: i32 = 0; var r: i32 = 0; for i in 0..n { r = r +% q; q = q +% a[i]; } print_i64(i64(r)); newline();
+    }
+    return 0;
+}

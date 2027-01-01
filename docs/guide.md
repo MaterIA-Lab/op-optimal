@@ -46,6 +46,7 @@ fn main() -> i32 effects io, alloc {
 | `x as u8` to cut bits | `u8%(x)` |
 | `a.wrapping_add(b)`, unsigned `a + b` in C | `a +% b`, also `-%` and `*%` |
 | `a + b` | exact: you must prove that it does not overflow |
+| `-ffast-math` for one sum | `a +~ b`, `a *~ b` on floats: any order. Everything else stays strict |
 | `let c = if p { x } else { y }` | `select(p, x, y)` evaluates both; or a `var` and an `if` |
 | `a.len()` | the parameter that names the length: `n` in `&[T; n]` |
 | `println!` | `print(_, "text")`, `print_i64`, `print_u64`, `print_f64`, `newline()` |
@@ -117,7 +118,9 @@ fn main() -> i32 effects alloc, trap {
 
 - Prefer facts to checks: `optimal check` should report nothing "checked at run time" in hot functions.
 - Give elements a range when they are indices. `&[i32{0..n}; n]` lets you write `a[a[i]]` with no check.
-- Innermost loops of the form `for i in lo..hi` that read and write `a[i]`, `a[i + 1]` and similar are vectorised. A body with `if`, a call, or a sum carried from one iteration to the next is not, today; use `select`, `min` and `max` instead of `if`.
+- Innermost loops of the form `for i in lo..hi` that read and write `a[i]`, `a[i + 1]` and similar are vectorised. A body with `if` or a call is not, today; use `select`, `min` and `max` instead of `if`.
+- A loop that adds up, counts, or finds the largest or smallest element is vectorised too: `s = s +% i64(a[i])`, `n = n +% select(a[i] > k, 1, 0)`, `m = max(m, a[i])`, also `-%`, `*%`, `&`, `|`, `^`, and several in one loop. Nothing else in the loop may read the variable. Choose its type for the result you need: adding bytes into an `i64` costs no more than into an `i32`.
+- For floats, `+` keeps the written order, so a sum runs one element at a time. `s = s +~ x` lets the compiler choose the order, which is 5 to 20 times as fast from 100 elements on, while the data fits in the caches. The last digits may differ from those of `+`, and may change with the compiler. Use it when that is acceptable. `*~` is the same for products.
 - Arrays passed as `&mut` never overlap another argument, so there is nothing to annotate.
 - Keep arrays in the smallest element type that fits. A vector instruction handles 32 bytes, so the compiler computes in 8 or 16 bits when the results are sure to be identical, and you write the arithmetic in `i32` or `u32` as usual. It works out each size from the element types, the constants and the operations; `requires`, range types and conditions do not help here yet.
 - For fixed-point arithmetic write `(x * k) >> 16` with `x` and `k` from 16-bit (or smaller) data or constants: it becomes one instruction on 16 values.
@@ -137,6 +140,31 @@ fn main() -> i32 effects io, alloc {
         print_i64(i64(d[99])); print(_, " ");
         for i in 0..n { d[i] = u8((i32(a[i]) + i32(a[i])) >> 2); }
         print_i64(i64(d[99])); newline();
+    }
+    return 0;
+}
+```
+
+```opt
+//! out: 32640 255 128 5050
+// Sums and extremes of an array. The float sum is exact here, so its order cannot be seen.
+fn main() -> i32 effects io, alloc {
+    region {
+        let n: i64 = 256;
+        let a = alloc [u8; n];
+        let x = alloc [f64; 100];
+        for i in 0..n { a[i] = u8(i); }
+        for i in 0..100 { x[i] = f64(i + 1); }
+        var sum: i64 = 0; var most: u8 = 0; var over: i64 = 0;
+        for i in 0..n {
+            sum = sum +% i64(a[i]);
+            most = max(most, a[i]);
+            over = over +% select(a[i] > 127, 1, 0);
+        }
+        var total: f64 = 0.0;
+        for i in 0..100 { total = total +~ x[i]; }
+        print_i64(sum); print(_, " "); print_u64(u64(most)); print(_, " "); print_i64(over); print(_, " ");
+        if total == 5050.0 { print_i64(5050); } newline();
     }
     return 0;
 }

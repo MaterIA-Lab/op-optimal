@@ -5,7 +5,7 @@ Order matters more than dates. Each milestone has an exit test, and the next one
 | # | Milestone | Exit test | State |
 |---|---|---|---|
 | 0 | Core: types with ranges, proofs, regions, native code | Six kernels build with no run-time checks in the kernel; fuzzer finds no mismatch in 5,000 programs | reached 2026-12-30 |
-| 1 | Code quality | Geometric mean at least 1.00× the fastest of gcc, clang and Rust on the kernel set, same algorithm | met on one shared host, not confirmed: 1.065× [1.058, 1.072] on `cloud-xeon-2.1-2c`, with every kernel at 0.95× or more (the floor of [GOAL.md](GOAL.md) is 0.90×). On `cloud-xeon-2.6-2c`, before the last two changes: 1.01× [1.00, 1.01], with matmul (0.88×) under the floor |
+| 1 | Code quality | Geometric mean at least 1.00× the fastest of gcc, clang and Rust on the kernel set, same algorithm | met on two shared hosts, not on a dedicated machine: 1.065× [1.058, 1.072] on `cloud-xeon-2.1-2c` and 1.069× [1.067, 1.071] on `cloud-xeon-2.3-2c`, with every kernel at 0.95× or more (the floor of [GOAL.md](GOAL.md) is 0.90×). On `cloud-xeon-2.6-2c`, two changes earlier: 1.01× [1.00, 1.01], with matmul (0.88×) under the floor |
 | 2 | **First demo: image pipeline**, native and browser | One source, two targets, identical pixels; the compiler fuses stages and reuses buffers by itself and prints why each step is valid; compared with Halide | next after 1 |
 | 3 | Data and concurrency | Structs, layout chosen by the compiler, parallel loops with proved independence, `effects` with a memory limit | |
 | 4 | CPU renderer | Same image as a reference renderer; rays per second against Embree | |
@@ -26,9 +26,9 @@ Order by the measured gap to the fastest of gcc, clang and Rust (owner's priorit
 1. Done (2026-12-31): **narrow lanes** ([design](notes/design/narrow-lanes.md)). Blur went from 0.60× to 1.32× of the fastest reference on one host. Left: ranges from range types, division by a constant in vectors.
 2. Done (2026-12-31): **unrolling of vector loops** ([design](notes/design/unrolling.md)). Matmul went from 0.95× to 1.20× on one host. By the rotation period, for SHA-256: tried and dropped, 4.5% slower. Left: scalar loops, which gain up to 2.65× at 16 to 37 turns and lose a quarter or more at 3.
 3. Done (2026-12-31): **values handed from one turn to a later one** ([design](notes/design/carried-values.md)). Sparse product from 0.89× to 0.96×, SHA-256 from 0.99× to 1.04×.
-   **Confirm milestone 1** on `cloud-xeon-2.6-2c` or another host with `bench/placement.py`, and on a dedicated machine.
+   **Confirm milestone 1:** done on a second shared host (2027-01-01). Left: `cloud-xeon-2.6-2c`, where matmul was the weak one, and a dedicated machine.
    **Sieve:** 0.89× against Rust on one host, 0.97× on another. Its time moves by up to 8% with where the code is placed, and aligning loops does not help (done 2026-12-31, [measurements](runs/2026-12-31-code-placement/)). Compare with `bench/placement.py`, never with one binary. Next: the crossing loop.
-4. **Reductions.** Implement `+~`, then vectorise sums. Compare with C under the same permission (`-fassociative-math`).
+4. Done (2027-01-01): **reductions** ([design](notes/design/reductions.md)). Sums, counts, extremes and bit combinations of integers, and `+~` and `*~` on floats: 3.9 to 27× as fast as before at 1,000 elements, 0.91 to 6.9× the fastest reference. Left: sums through an index, which the sparse product needs (with `+~`); conversions inside a sum, such as `f32` elements into an `f64`; float `min` and `max`; a fixed order for float sums, to decide when WebAssembly exists.
 5. **WebAssembly back end**, from the same SSA.
 6. **Stage fusion**, at a level above SSA, where loops and arrays are still visible.
 7. **PolyBench/C, STREAM and AES-GCM** ports.
@@ -36,6 +36,7 @@ Order by the measured gap to the fastest of gcc, clang and Rust (owner's priorit
 9. **Review the syntax and the commands for AI use.** Write a set of programs with fresh agents that only read SPEC.md, count the mistakes by cause, and fix the most common causes. Known suspects: `%` means remainder, wrapping (`+%`) and wrapping conversion (`i32%(x)`); a space decides whether `{` opens a range or a block. Found while writing the [guide](docs/guide.md), 2026-12-31:
    - A fact that holds on both sides of an `if` is lost after it, so `if p { count = count + 1; }` breaks a loop invariant that is true. An ordinary program should not need `select` for this.
    - An `E-PROOF` note uses one name for the values before and after an assignment, so it can say "needed: count >= 0" and "known: count >= 0" at once.
+   - Mistakes made while writing tests, 2027-01-01: `u64(a[i])` of an `i32` whose sign is not known, and `a[3] + 90` that could overflow. Both were reported clearly.
 10. **Tools for agents, first version:** see idea 4 in [notes/ideas.md](notes/ideas.md). It pays for itself early, because the speed work above needs the same measurements.
 11. **Compile time.** An expression of 1,000 terms with 2,000 loads takes 18 s to build (before and after the 2026-12-31 selection work). Find which step is quadratic.
 

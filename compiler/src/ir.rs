@@ -20,7 +20,17 @@ pub enum BO { Add, Sub, Mul, MulHU, DivS, RemS, DivU, RemU, And, Or, Xor, Shl, S
     /// `!a & b`
     AndN,
     /// Vector only: the high 16 bits of the product of two 16-bit lanes, unsigned or signed.
-    HiU, HiS, FAdd, FSub, FMul, FDiv, FMin, FMax }
+    HiU, HiS,
+    /// Vector only: the smaller or larger of two integer lanes of up to 32 bits, signed or unsigned.
+    MinS, MaxS, MinU, MaxU,
+    /// Vector only, with lanes wider than those of the operands. `Madd`: signed 16-bit products,
+    /// neighbours added, in 32-bit lanes. `Sad`: eight neighbouring bytes, each the absolute
+    /// difference of the operands, added in a 64-bit lane. `MulLoS`, `MulLoU`: the product of the low
+    /// halves of two 64-bit lanes, signed or unsigned.
+    Madd, Sad, MulLoS, MulLoU,
+    FAdd, FSub, FMul, FDiv, FMin, FMax,
+    /// `+~` and `*~`: like FAdd and FMul, but the order of a chain is free.
+    FAddR, FMulR }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum UO { /// truncate to the result type, then extend
     Wrap, IToF, UToF, FToI, FToF, Sqrt, BitsToF, FToBits }
@@ -45,6 +55,12 @@ pub enum Op {
     VLoad(V, V), VStore(P, V, V, V), VBin(BO, V, V), VShift(BO, V, u8), VUn(UO, V), VSplat(V),
     /// (a cc b) ? x : y, lane by lane
     VSel(CC, [V; 4]),
+    /// The low or (true) high half of the lanes, each extended to twice the width; signed if the second is true.
+    VWide(bool, bool, V),
+    /// All lanes joined with one operation, in any order: a scalar of the lane's width.
+    VFold(BO, V),
+    /// One 64-bit lane as a scalar.
+    VLane(u8, V),
     Nop,
 }
 #[derive(Clone, Debug)]
@@ -59,7 +75,7 @@ impl Op {
     pub fn uses(&self) -> Vec<V> {
         match self {
             Op::Bin(_, a, b) | Op::Cmp(_, a, b) | Op::FCmp(_, a, b) | Op::Load(a, b) | Op::VLoad(a, b) | Op::VBin(_, a, b) | Op::PtrAdd(a, b, _) | Op::OvBin(_, a, b, _) => vec![*a, *b],
-            Op::Un(_, a) | Op::Check(a, _) | Op::VShift(_, a, _) | Op::VUn(_, a) | Op::VSplat(a) => vec![*a],
+            Op::Un(_, a) | Op::Check(a, _) | Op::VShift(_, a, _) | Op::VUn(_, a) | Op::VSplat(a) | Op::VWide(_, _, a) | Op::VFold(_, a) | Op::VLane(_, a) => vec![*a],
             Op::Sel(a, b, c) | Op::Store(_, a, b, c) | Op::VStore(_, a, b, c) => vec![*a, *b, *c],
             Op::VSel(_, q) => q.to_vec(),
             Op::Call(_, v) | Op::Rt(_, v, _) => v.clone(),
@@ -69,7 +85,7 @@ impl Op {
     pub fn map(&mut self, f: &mut impl FnMut(V) -> V) {
         match self {
             Op::Bin(_, a, b) | Op::Cmp(_, a, b) | Op::FCmp(_, a, b) | Op::Load(a, b) | Op::VLoad(a, b) | Op::VBin(_, a, b) | Op::PtrAdd(a, b, _) | Op::OvBin(_, a, b, _) => { *a = f(*a); *b = f(*b) }
-            Op::Un(_, a) | Op::Check(a, _) | Op::VShift(_, a, _) | Op::VUn(_, a) | Op::VSplat(a) => *a = f(*a),
+            Op::Un(_, a) | Op::Check(a, _) | Op::VShift(_, a, _) | Op::VUn(_, a) | Op::VSplat(a) | Op::VWide(_, _, a) | Op::VFold(_, a) | Op::VLane(_, a) => *a = f(*a),
             Op::Sel(a, b, c) | Op::Store(_, a, b, c) | Op::VStore(_, a, b, c) => { *a = f(*a); *b = f(*b); *c = f(*c) }
             Op::VSel(_, q) => q.iter_mut().for_each(|x| *x = f(*x)),
             Op::Call(_, v) | Op::Rt(_, v, _) => v.iter_mut().for_each(|x| *x = f(*x)),

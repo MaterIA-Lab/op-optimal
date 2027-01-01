@@ -1,0 +1,15 @@
+before   mean 4.961 ms, standard error 0.018, from 4.808 to 5.133
+after    mean 5.016 ms, standard error 0.011, from 4.915 to 5.145
+before/after 0.989 [0.981, 0.997]
+before   mean 4.752 ms, standard error 0.017, from 4.620 to 4.989
+after    mean 4.814 ms, standard error 0.011, from 4.718 to 4.997
+before/after 0.987 [0.979, 0.995]
+before   mean 4.938 ms, standard error 0.028, from 4.763 to 5.625
+after    mean 4.972 ms, standard error 0.012, from 4.885 to 5.136
+before/after 0.993 [0.982, 1.006]
+broadcast mean 4.860 ms, standard error 0.022, from 4.711 to 5.267
+vpxor_same_length mean 4.943 ms, standard error 0.022, from 4.816 to 5.336
+broadcast/vpxor_same_length 0.983 [0.971, 0.995]
+vpxor_same_length mean 4.980 ms, standard error 0.009, from 4.911 to 5.100
+vpxor    mean 4.983 ms, standard error 0.011, from 4.887 to 5.098
+vpxor_same_length/vpxor 0.999 [0.994, 1.005]

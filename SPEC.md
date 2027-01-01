@@ -26,7 +26,7 @@ There are no implicit conversions, no shadowing, no global mutable state, no und
 | Type | Meaning |
 |---|---|
 | `i8 i16 i32 i64 u8 u16 u32 u64` | integers of exact width |
-| `f32 f64` | IEEE 754, evaluated strictly in the order written, never fused |
+| `f32 f64` | IEEE 754, evaluated strictly in the order written, never fused. Only `+~` and `*~` give up the order |
 | `bool` | `true` or `false` |
 | `T{lo..hi}` | integer with `lo <= x < hi`; either side may be missing; the bounds may name earlier parameters. No space before `{` |
 | `&[T; n]`, `&mut [T; n]` | array parameter whose length is the expression `n`; shared or exclusive |
@@ -42,11 +42,14 @@ Arrays exist only as region allocations and parameters. They cannot be stored or
 | `/ %` on integers | truncate toward zero; the divisor must not be 0, and `MIN / -1` is not allowed |
 | `<< >>` | the amount must be in `0..width`; `<<` discards high bits; `>>` keeps the sign on signed types |
 | `+ - * /` on floats | IEEE 754, round to nearest |
+| `+~ *~` on floats | the same sum or product, in an order the compiler chooses (below) |
 | `i32(x)` | conversion that must preserve the value (float to integer truncates and must be in range) |
 | `i32%(x)` | wrapping conversion between integers |
 | `&& \|\| !` | booleans, short-circuit |
 
-Comparisons do not chain. `+~ *~` (float arithmetic the compiler may reassociate) are reserved: using them is an error today.
+Comparisons do not chain.
+
+`x +~ y +~ z` adds its operands in any order and grouping, and so does a loop that repeats `s = s +~ x`. Each operand is computed as written and used exactly once. A program gives the same result every time it runs, but another version of the compiler may choose another order, which can change the last digits, and can change whether a partial result overflows. If every partial result is exact, for example with whole numbers below 2^24 (`f32`) or 2^53 (`f64`), all orders agree. `*~` is the same for products. On integers they are an error (`E-TYPE`): `+` and `+%` never depend on the order.
 
 On floats `min(a, b)` and `max(a, b)` give `b` if either is a NaN or both are zeros; otherwise the smaller or the larger. They are therefore not commutative.
 
@@ -101,7 +104,9 @@ The vectoriser computes innermost loops in lanes of 8, 16, 32 or 64 bits, the na
 
 A value that one turn of a loop loads or stores, and one of the next four turns would load again, stays in a register if nothing else in the loop can write there ([when](notes/design/carried-values.md)).
 
-Chains of `+%`, `&`, `|` or `^` may be computed in another order, because the result is the same in every order. Floating-point operations are never reordered ([how](notes/design/scalar-selection.md)).
+An innermost loop may also carry reductions: variables that every turn combines with new values by `+`, `+%`, `-`, `-%`, `*`, `*%`, `&`, `|`, `^`, `min` or `max` on integers, or `+~` or `*~` on floats, and that nothing else in the loop reads. Each vector keeps a partial result, and they are joined after the loop ([how](notes/design/reductions.md)). For integers the result is identical.
+
+Chains of `+%`, `&`, `|` or `^` may be computed in another order, because the result is the same in every order. Floating-point operations other than `+~` and `*~` are never reordered ([how](notes/design/scalar-selection.md)).
 
 ## Trust
 

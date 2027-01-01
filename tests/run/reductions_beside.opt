@@ -1,0 +1,82 @@
+//! out: 4950 4950 606 5 | 1830 1485 | 4950 99 0 | 64 0 | 1 1 | 5050 5050 | 1 -1 | -0 -0 | 18446744073709551615 | -100 0
+//! stress: 12
+// Reductions next to something that could change them, and loops whose order must not change.
+fn main() -> i32 effects io, alloc {
+    region {
+        let n: i64 = 100;
+        let a = alloc [i32; n]; let b = alloc [i64; n]; let x = alloc [f64; n]; let y = alloc [f32; n];
+        for i in 0..n { a[i] = i32(i); }
+        // The element is replaced after it is read: widening must not read it again.
+        var s: i64 = 0;
+        for i in 0..n { s = s +% i64(a[i]); a[i] = 5; }
+        // The element is replaced before it is read.
+        var t: i64 = 0;
+        for i in 0..n { a[i] = a[i] +% 1; t = t +% i64(a[i]); }
+        print_i64(s); print(_, " "); print_i64(4350 +% t); print(_, " "); print_i64(i64(a[7]) +% t); print(_, " "); print_i64(t / 120); print(_, " | ");
+
+        // A partial result is stored, so it must be the one of its turn.
+        for i in 0..n { a[i] = i32(i); }
+        var u: i32 = 0;
+        for i in 0..n { u = u +% a[i]; b[i] = i64(u); }
+        print_i64(b[60]); print(_, " "); print_i64(b[54]); print(_, " | ");
+
+        // Three results in one loop.
+        var sum: i64 = 0; var most: i32 = -5; var least: i32 = 5;
+        for i in 0..n { sum = sum +% i64(a[i]); most = max(most, a[i]); least = min(least, a[i]); }
+        print_i64(sum); print(_, " "); print_i64(i64(most)); print(_, " "); print_i64(i64(least)); print(_, " | ");
+
+        // 64-bit lanes compare, multiply small numbers and shift.
+        for i in 0..n { b[i] = (i - 50) * 1000000000000; }
+        var high: i64 = 0; var odd: i64 = 0;
+        for i in 0..n { high = high +% select(b[i] > -15000000000000, 1, 0); odd = odd ^ ((b[i] & 1) *% 3); }
+        print_i64(high); print(_, " "); print_i64(odd); print(_, " | ");
+
+        // `+` on floats keeps its order: 1 is lost next to 1e16 unless it comes last.
+        for i in 0..n { x[i] = 0.0; y[i] = f32(0.0); }
+        x[0] = 1.0; x[1] = 1.0e16; x[2] = -1.0e16; x[3] = 1.0; y[0] = f32(1.0); y[1] = f32(1.0e9); y[2] = f32(-1.0e9); y[3] = f32(1.0);
+        var p: f64 = 0.0; var q: f32 = f32(0.0);
+        for i in 0..n { p = p + x[i]; }
+        for i in 0..n { q = q + y[i]; }
+        print_i64(i64%(bits(p) >> 52) - 1022); print(_, " "); print_i64(i64%(bits(f64(q)) >> 52) - 1022); print(_, " | ");
+
+        // `+~` and `*~` on whole numbers give the same result in any order.
+        for i in 0..n { x[i] = f64(i + 1); y[i] = f32(i + 1); }
+        p = 0.0; q = f32(0.0);
+        for i in 0..n { p = p +~ x[i]; }
+        for i in 0..n { q = y[i] +~ q; }
+        print_i64(select(p == 5050.0, 5050, -1)); print(_, " "); print_i64(select(q == f32(5050.0), 5050, -1)); print(_, " | ");
+        for i in 0..n { x[i] = -1.0; y[i] = f32(-1.0); }
+        p = 1.0; q = f32(-1.0);
+        for i in 0..n { p = p *~ x[i]; }
+        for i in 0..n { q = q *~ y[i]; }
+        print_i64(select(p == 1.0, 1, 0)); print(_, " "); print_i64(select(q == f32(-1.0), -1, 0)); print(_, " | ");
+
+        // The start of a partial sum is -0.0, which changes nothing, not even the sign of a zero.
+        for i in 0..n { x[i] = -0.0; y[i] = f32(-0.0); }
+        p = -0.0; q = f32(-0.0);
+        for i in 0..n { p = p +~ x[i]; }
+        for i in 0..n { q = q +~ y[i]; }
+        if bits(p) == 0x8000000000000000 { print(_, "-0 "); } if bits(f64(q)) == 0x8000000000000000 { print(_, "-0 | "); }
+
+        // What the result starts with may be larger than any element, and above the signed range.
+        var top: u64 = 18446744073709551615;
+        for i in 0..n { top = max(top, u64(a[i] & 255)); }
+        print_u64(top); print(_, " | ");
+
+        // Elements read with another sign than their array's.
+        let w = alloc [u32; n]; let h = alloc [u8; n];
+        for i in 0..n { w[i] = 4294967295; h[i] = u8(i) + 1; }
+        var v: i64 = 0;
+        for i in 0..n { v = v +% i64(i32%(w[i])); }
+        // A product that starts at a constant, in a loop that tests at the bottom.
+        let limit = alloc [i64{0..100}; 1]; limit[0] = 97; let most_turns = limit[0];
+        var z: i16 = 0; var j: i64 = 0;
+        while true invariant 0 <= j && j < 100 {
+            z = z *% (i16(h[j]) >> 4);
+            j = j + 1;
+            if !(j < most_turns) { break; }
+        }
+        print_i64(v); print(_, " "); print_i64(i64(z)); newline();
+    }
+    return 0;
+}

@@ -382,7 +382,7 @@ pub fn preheader(f: &mut Func, all: &mut [(B, HashSet<B>)], at: usize) -> B {
     let outs: Vec<B> = preds(f, &order)[h].iter().copied().filter(|q| !body.contains(q)).collect();
     if outs.len() == 1 && matches!(f.blocks[outs[0]].term, Term::Jmp(..)) { return outs[0]; }
     let n = f.blocks.len();
-    let ps: Vec<V> = f.blocks[h].params.clone().into_iter().map(|x| { let t = f.ty[x as usize]; f.val(Op::Param, t) }).collect();
+    let ps: Vec<V> = f.blocks[h].params.clone().into_iter().map(|x| { let (t, l) = (f.ty[x as usize], f.lanes[x as usize]); let p = f.val(Op::Param, t); f.lanes[p as usize] = l; p }).collect();
     let depth = f.blocks[h].depth.saturating_sub(1);
     f.blocks.push(Block { params: ps.clone(), ins: vec![], term: Term::Jmp(h, ps), depth });
     for q in outs { match &mut f.blocks[q].term { Term::Jmp(t, _) => if *t == h { *t = n }, Term::Br(_, t, _, e, _) => { if *t == h { *t = n } if *e == h { *e = n } } _ => {} } }
