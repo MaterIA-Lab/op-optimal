@@ -189,7 +189,8 @@ Two habits help:
 - Prefer facts to checks: `optimal check` should report nothing "checked at run time" in hot functions.
 - Give elements a range when they are indices. `&[i32{0..n}; n]` lets you write `a[a[i]]` with no check.
 - Innermost loops of the form `for i in lo..hi` that read and write `a[i]`, `a[i + 1]` and similar are vectorised. A body with a call that is not inlined, a check, an inner loop or a `break` is not.
-- Write the `if` you would write anyway: `if a[i] > k { count = count +% 1; }` costs the same as with `select`. Both sides are computed for many elements at once when that pays, also with `else`, `&&`, `||`, nested `if`s and `continue`. Three things prevent it: a side that divides by a variable or has a check; an index that is only inside the array because of the condition; and much work behind a condition, because skipping it may be faster. The limit is about 20 simple operations on `i32` or 30 on `u8`, 10 on 64-bit numbers, 4 products of `i32`, or one division of `f32`. If you know that the condition is usually true, compute the work outside the `if`.
+- Write the `if` you would write anyway: `if a[i] > k { count = count +% 1; }` costs the same as with `select`. Both sides are computed for many elements at once when that pays, also with `else`, `&&`, `||`, nested `if`s and `continue`. Two things prevent it: a side that divides an integer by a variable or has a check, and an index that is only inside the array because of the condition.
+- Much work behind a condition is fine too: 4, 8, 16 or 32 neighbouring elements share one test, and if the condition holds for none of them, all their work is skipped. So keep the condition cheap, put all the expensive work behind it, and let elements that need the work be neighbours if you choose the order. What stays one element at a time is a long row of steps in which each waits for the one before: from about 13 products of `i32`, or 11 products and sums of `f64`.
 - A loop that adds up, counts, or finds the largest or smallest element is vectorised too: `s = s +% i64(a[i])`, `if a[i] > k { n = n +% 1; }`, `m = max(m, a[i])`, also `-%`, `*%`, `&`, `|`, `^`, and several in one loop. Nothing else in the loop may read the variable. Choose its type for the result you need: adding bytes into an `i64` costs no more than into an `i32`.
 - For floats, `+` keeps the written order, so a sum runs one element at a time. `s = s +~ x` lets the compiler choose the order, which is 5 to 20 times as fast from 100 elements on, while the data fits in the caches. The last digits may differ from those of `+`, and may change with the compiler. Use it when that is acceptable. `*~` is the same for products.
 - Arrays passed as `&mut` never overlap another argument, so there is nothing to annotate.
@@ -236,6 +237,25 @@ fn main() -> i32 effects io, alloc {
         for i in 0..100 { total = total +~ x[i]; }
         print_i64(sum); print(_, " "); print_u64(u64(most)); print(_, " "); print_i64(over); print(_, " ");
         if total == 5050.0 { print_i64(5050); } newline();
+    }
+    return 0;
+}
+```
+
+```opt
+//! out: 20
+// Rare, expensive work: most groups of 8 elements need none of it and skip it.
+fn main() -> i32 effects io, alloc {
+    region {
+        let n: i64 = 2000;
+        let a = alloc [f32; n]; let d = alloc [f32; n];
+        for i in 0..n { a[i] = f32(i % 100); }
+        for i in 0..n {
+            if a[i] == 99.0 { d[i] = sqrt(sqrt(a[i] * a[i] * a[i] + 1.0) / (a[i] + 2.0)) + sqrt(a[i] + 1.0) * 2.0; }
+        }
+        var done: i64 = 0;
+        for i in 0..n { if d[i] > 23.0 { done = done +% 1; } }
+        print_i64(done); newline();
     }
     return 0;
 }

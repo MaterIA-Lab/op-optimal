@@ -109,19 +109,23 @@ impl Body<'_> {
         let Term::Br(c, ..) = self.bl.term else { unreachable!() };
         self.bl.ins.iter().copied().filter(move |v| *v != c && !self.reds.iter().any(|r| r.path.contains(v)))
     }
-    /// Where `v` is not equal to what `same` recognises.
-    fn change(&self, v: V, same: &dyn Fn(V) -> bool) -> Need {
+    /// Where `v` is not equal to what `same` recognises. Choices share their sides, so `memo` keeps the answers:
+    /// without it the time doubles with every condition.
+    fn change(&self, v: V, same: &dyn Fn(V) -> bool, memo: &mut HashMap<V, Need>) -> Need {
         if same(v) { return vec![]; }
+        if let Some(n) = memo.get(&v) { return n.clone(); }
         // A choice made before the loop has no mask.
         let (Op::Sel(c, x, y), true) = (self.op(v).clone(), self.bl.ins.contains(&v)) else { return vec![vec![]] };
-        let (x, y) = (self.change(x, same), self.change(y, same));
-        or(&and(&x, c, true), &and(&y, c, false))
+        let (x, y) = (self.change(x, same, memo), self.change(y, same, memo));
+        let n = or(&and(&x, c, true), &and(&y, c, false));
+        memo.insert(v, n.clone());
+        n
     }
     fn needs(&self) -> Needs {
         let mut n = Needs { of: HashMap::new(), change: HashMap::new(), terms: vec![] };
         for r in self.reds {
             let none = nothing(r.op, self.f.ty[r.param as usize]);
-            n.terms.push(r.terms.iter().map(|&(_, x)| self.change(x, &|v| Some(self.op(v)) == none.as_ref())).collect());
+            n.terms.push(r.terms.iter().map(|&(_, x)| self.change(x, &|v| Some(self.op(v)) == none.as_ref(), &mut HashMap::new())).collect());
             for &(_, x) in &r.terms { n.of.insert(x, vec![vec![]]); }
         }
         let list: Vec<V> = self.items().collect();
@@ -130,7 +134,7 @@ impl Body<'_> {
                 // The element as it was: loaded with nothing stored to the array since.
                 let old = |w: V| *self.op(w) == Op::Load(base, i) && self.f.ty[w as usize] == t
                     && list[..k].iter().position(|&u| u == w).is_some_and(|at| !list[at..k].iter().any(|&u| matches!(*self.op(u), Op::Store(_, q, ..) if root(self.f, q) == root(self.f, base))));
-                n.change.insert(v, self.change(x, &old));
+                n.change.insert(v, self.change(x, &old, &mut HashMap::new()));
                 n.of.insert(v, vec![vec![]]);
             }
             let me = n.of.entry(v).or_default().clone();
