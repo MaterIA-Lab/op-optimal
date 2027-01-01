@@ -1,4 +1,4 @@
-//! out: 8819475158671573740
+//! out: 10852127341307286062
 //! stress: 2
 // Every length from 0 to 75 of a loop with much work behind its `if` (what is left over after the vectors
 // keeps its branches) and of one with little, from every kind of start, with values that outlive the loop.
@@ -21,6 +21,8 @@ fn bottom(lo: i64{0..89}, hi: i64{0..90}, a: &[i32; 100], d: &mut [i32; 100]) ->
     }
     return s +% i;
 }
+// A sum of few terms that leaves its type several times, and a condition kept the other way round.
+fn small(n: i64{0..101}, a: &[i32; 100]) -> i16 { var s: i16 = 5; for i in 0..n { let odd = a[i] > 50; let even = !odd; if even { s = s +% 30001; } if odd { s = s -% 2; } } return s; }
 // 64 is a multiple of every number of lanes, so nothing is left over.
 fn whole(a: &[u8; 64], b: &[u8; 64], d: &mut [u8; 64], k: u8) -> i64 {
     var c: i64 = 0;
@@ -31,12 +33,14 @@ fn main() -> i32 effects io, alloc {
     region {
         let a = alloc [u8; 100]; let b = alloc [u8; 100]; let d = alloc [u8; 100]; let e = alloc [i32; 100]; let f = alloc [i32; 100];
         for i in 0..100 { a[i] = u8(i * 37 % 100); b[i] = u8%(i * 11); e[i] = i32(i * 37 % 100); }
+        let knob = alloc [u8; 1]; knob[0] = 100;
         var h: u64 = 0;
         for n in 0..76 { for lo in 0..3 {
             h = h *% 1000003 +% u64%(heavy(lo, n, &a, &b, &mut d, u8(n))); h = h *% 1000003 +% u64%(bottom(lo, n, &e, &mut f));
-            for i in 0..100 { h = (h *% 31 +% u64(d[i])) *% 31 +% u64%(f[i]); d[i] = 0; f[i] = 0; }
+            h = h *% 31 +% u64%(small(n, &e));
+        for i in 0..100 { h = (h *% 31 +% u64(d[i])) *% 31 +% u64%(f[i]); d[i] = 0; f[i] = 0; }
         } }
-        h = h *% 31 +% u64%(whole(&a, &b, &mut d, u8(h % 90 + 5))); for i in 0..100 { h = h *% 31 +% u64(d[i]); }
+        h = h *% 31 +% u64%(whole(&a, &b, &mut d, knob[0])); for i in 0..100 { h = h *% 31 +% u64(d[i]); }
         print_u64(h); newline();
     }
     return 0;

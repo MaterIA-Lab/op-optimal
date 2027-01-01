@@ -62,8 +62,11 @@ times slower. So a trial flattens a copy of the loop, and the copy replaces the 
 accepts it **and** its estimated cycles for an element are at most 1.1× those of the shortest way through the
 branches (always the cheap side, always predicted). The model counts instructions: three vector or four scalar
 ones per cycle, with the real cost of divisions, roots, 32-bit products and blends. It was compared with
-measured break-even points of chains of 1 to 20 steps behind a branch taken 1% of the time
-([data](../../runs/2027-01-01-if-conversion/break_even.txt)).
+measured break-even points of chains of 1 to 48 steps behind a branch taken 0, 1, 10 and 50% of the time
+([data](../../runs/2027-01-01-if-conversion/break_even.txt)). The first model missed one thing: long chains in
+8-bit and 16-bit lanes ran at 0.57× ([data](../../runs/2027-01-01-if-conversion/break_even_before_window.txt)),
+because each step waits for the one before and the processor only holds about 140 waiting instructions. With
+that second limit the worst case is 0.92×.
 
 The price: a loop with much work behind a condition that is usually true is left scalar, although it would gain.
 Nothing in the program says how often a condition holds.
@@ -76,8 +79,10 @@ Nothing in the program says how often a condition holds.
 - **Stores.** Load the old element, choose, store. Stores that the same turn overwrites are dropped.
 - **`||` and `continue`** lead to one block from several places. The block is copied for each, up to 48 instructions.
 - **What is left over.** At most seven turns run one by one. If the flattened body is much longer than the short way,
-  these would cost more than the branches did, so the loop is split: a multiple of eight turns without branches,
-  then a copy of the original loop.
+  these would cost more than the branches did, so the loop is split: a multiple of eight (or four) turns without
+  branches, then a copy of the original loop. Splitting always was tried: it saves at most 1.5 ns in loops of up to
+  5 elements whose condition almost never holds, and is slower from 7 elements on, by up to 19 ns if the
+  condition is hard to predict ([data](../../runs/2027-01-01-if-conversion/short.txt)).
 - **The trial** works on the loop alone, in a function of its own, so its cost depends on the loop and not on the
   function around it.
 - **Comparisons** are now masks that several selections share. Floats, and unsigned numbers that fill their lane
@@ -86,7 +91,9 @@ Nothing in the program says how often a condition holds.
 
 ## Not done
 
-- Skipping a vector when its mask is all false (`vptest`). It would make rare, heavy conditions worth flattening.
+- Skipping a vector when its mask is all false (`vptest`). gcc does it, and is 2.3 to 6.7 times as fast as our scalar
+  loop on a long computation behind a condition. It would also remove the guess about how often a condition holds.
+  **The best next step here.**
 - The position of the largest element (`if a[i] > m { m = a[i]; at = i; }`), and any condition on the counter.
 - `break`, checks (`effects trap`), and divisions by a variable behind a condition.
 - Telling the compiler how often a condition holds.
