@@ -1,0 +1,17 @@
+// The same count with `if` and with `select`, ns per call on 1,000 elements. Run it with each compiler.
+fn with_if(n: i64, a: &[i32; n], k: i32) -> i64 { var c: i64 = 0; for i in 0..n { if a[i] > k { c = c +% 1; } } return c; }
+fn with_select(n: i64, a: &[i32; n], k: i32) -> i64 { var c: i64 = 0; for i in 0..n { c = c +% select(a[i] > k, 1, 0); } return c; }
+fn main() -> i32 effects io, alloc {
+    region {
+        let n: i64 = 1000; let a = alloc [i32; n]; let knob = alloc [i32; 1]; knob[0] = 50; var x: u64 = 88172645463325252;
+        for i in 0..n { x = x ^ (x << 13); x = x ^ (x >> 7); x = x ^ (x << 17); a[i] = i32(x % 100); }
+        var best: i64 = 9000000000000000000; var other: i64 = 9000000000000000000; var sum: i64 = 0;
+        for r in 0..200 {
+            let t = clock_ns(); for q in 0..1000 { sum = (sum ^ with_if(_, &a, knob[0])) +% 1; } let u = clock_ns();
+            for q in 0..1000 { sum = (sum ^ with_select(_, &a, knob[0])) +% 1; } let v = clock_ns();
+            best = min(best, u -% t); other = min(other, v -% u);
+        }
+        print_i64(best / 1000); print(_, " "); print_i64(other / 1000); print(_, " ns  "); print_i64(sum); newline();
+    }
+    return 0;
+}

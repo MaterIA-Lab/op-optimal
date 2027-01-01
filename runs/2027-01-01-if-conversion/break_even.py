@@ -1,17 +1,19 @@
-"""Break-even of the guarded work: chains of k steps behind `if a[i] < 1%`."""
-import subprocess,sys
-import re
-exec(open('runs/2027-01-01-if-conversion/ifs.py').read().split("run = lambda")[0].replace('args = [a for a in sys.argv[1:] if not a.startswith("--")]','args=["3","x","old=lab/old-optimal","new=compiler/target/release/optimal"]').replace("for a in sys.argv[1:] if a.startswith","for a in [] if a.startswith"))
-for e,step in [("i32","(x{p} *% 3) ^ (x{p} >> 3)"),("i32","(x{p} +% 3) ^ (x{p} >> 3)"),("f64","x{p} * 1.5 + 2.0"),("u8","(x{p} +% 3) ^ 5"),("f32","x{p} / (x{p} + 2.0)"),("f64","sqrt(x{p})")]:
-  for k in (1,2,3,4,6,8,10,12,16,20):
-    if "sqrt" in step or "/" in step:
-        if k>6: continue
-    body="if a[i] < k { let x0 = b[i]; "+" ".join(f"let x{j+1} = {step.replace('{p}',str(j))};" for j in range(k))+f" d[i] = x{k}; }}"
-    L["t"]=(e,e,"","",body,"")
-    r=[]
-    for pc in (1,10):
-        open("lab/g.opt","w").write(opt("t",pc))
-        for c in ("lab/old-optimal","compiler/target/release/optimal"):
-            subprocess.run([c,"build","lab/g.opt","-o","lab/g"],check=True)
-            r.append(sorted(int(subprocess.run(["taskset","-c","1","lab/g"],capture_output=True,text=True).stdout.split()[0])/REPS for _ in range(5))[2])
-    print(f"{e} {step:28} k={k:2}  1%: old {r[0]:6.0f} new {r[1]:6.0f}   10%: old {r[2]:6.0f} new {r[3]:6.0f}",flush=True)
+#!/usr/bin/env python3
+"""Where computing both sides stops paying: chains of k steps behind `if a[i] < percent`, ns per 1,000 elements.
+Usage, from the project root: break_even.py OLD NEW. A loop that NEW leaves alone takes as long as with OLD."""
+import os, subprocess, sys
+D = os.path.dirname(os.path.abspath(__file__)); old, new = sys.argv[1:3]
+sys.argv = ["ifs.py", "1", "-", f"old={old}", f"new={new}"]; exec(open(f"{D}/ifs.py").read().split("run = lambda")[0])
+worst = 9, ""
+for e, step, ks in [("i32", "(x{p} *% 3) ^ (x{p} >> 3)", range(1, 9)), ("i32", "(x{p} +% 3) ^ (x{p} >> 3)", range(1, 12)), ("f64", "x{p} * 1.5 + 2.0", range(1, 9)), ("u8", "(x{p} +% 3) ^ 5", (1, 4, 8, 16, 32, 48)),
+                    ("i16", "(x{p} *% 3) ^ (x{p} >> 3)", (1, 4, 8, 12, 16, 20)), ("i64", "(x{p} +% 3) ^ 5", range(1, 9)), ("f32", "x{p} / (x{p} + 2.0)", range(1, 4)), ("f64", "sqrt(x{p})", (1, 2))]:
+    for k in ks:
+        L["t"] = (e, e, "", "", "if a[i] < k { let x0 = b[i]; " + " ".join(f"let x{j + 1} = {step.replace('{p}', str(j))};" for j in range(k)) + f" d[i] = x{k}; }}", ""); text = ""
+        for pc in (0, 1, 10, 50):
+            r = []
+            for cc in who.values():
+                open("lab/g.opt", "w").write(opt("t", pc)); subprocess.run([cc, "build", "lab/g.opt", "-o", "lab/g"], check=True)
+                r.append(min(int(subprocess.run(["taskset", "-c", CPU, "lab/g"], capture_output=True, text=True).stdout.split()[0]) / REPS for _ in range(7)))
+            text += f"   {pc:2}%: {r[0]:6.0f} {r[1]:6.0f}"; worst = min(worst, (r[0] / r[1], f"{e} {step} k={k} {pc}%"))
+        print(f"{e:4}{step:28} k={k:2}{text}", flush=True)
+print("worst before/after:", worst)

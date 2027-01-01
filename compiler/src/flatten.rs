@@ -47,7 +47,7 @@ pub fn run(f: &mut Func, all: bool, tidy: impl Fn(&mut Func)) {
         let fits = vec::fits(&g, h);
         match fits {
             Some((lane, turns)) => {
-                let wide: f64 = g.blocks[h].ins.iter().map(|&v| cycles(&g, v, Some(lane))).sum();
+                let wide = f64::max(g.blocks[h].ins.iter().map(|&v| cycles(&g, v, Some(lane))).sum(), waiting(&g, h, lane));
                 if !all && wide * lane as f64 / 32.0 > WORSE * least { continue; }
                 // The turns left over are done one by one. If that would cost much more than the branches
                 // did, they keep the branches.
@@ -153,6 +153,29 @@ fn cycles(f: &Func, v: V, lane: Option<i64>) -> f64 {
         Op::Store(p, ..) if lane.is_some_and(|l| p.size() < l) => 4.0 * plain,
         _ => plain,
     }
+}
+/// Instructions that can wait for their operands at a time. Measured with long chains of 8-bit and 16-bit
+/// lanes, which took as long as 120 to 190 would.
+const WINDOW: f64 = 140.0;
+/// The cycles of a turn that is mostly waiting: each instruction of a long chain waits for the one before,
+/// and only so many turns overlap.
+fn waiting(f: &Func, h: B, lane: i64) -> f64 {
+    let mut ready: HashMap<V, f64> = HashMap::new();
+    let mut count = 0.0;
+    for &v in &f.blocks[h].ins {
+        let o = &f.ops[v as usize];
+        let takes = match o {
+            Op::CI(_) | Op::CF(_) => continue,
+            Op::Bin(BO::FDiv, ..) => 12.0, Op::Un(UO::Sqrt, _) => 16.0,
+            Op::Bin(BO::Mul | BO::Mul32, ..) => if lane >= 4 { 10.0 } else { 5.0 },
+            Op::Bin(BO::FAdd | BO::FSub | BO::FMul | BO::FMin | BO::FMax | BO::FAddR | BO::FMulR, ..) | Op::Load(..) => 4.0,
+            _ => 1.0,
+        };
+        count += 1.0;
+        let at = o.uses().iter().filter_map(|u| ready.get(u)).fold(0.0, |a: f64, &b| a.max(b));
+        ready.insert(v, at + takes);
+    }
+    count * ready.values().fold(0.0, |a: f64, &b| a.max(b)) / WINDOW
 }
 /// The cycles of the shortest way through the loop.
 fn shortest(f: &Func, h: B, body: &HashSet<B>) -> f64 {

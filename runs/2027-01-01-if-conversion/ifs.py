@@ -32,7 +32,7 @@ L = {
                   "if *a < k { let x = (*b + 1.0).sqrt(); let y = (x / (*b + 2.0)).sqrt(); *d = (y / (x + 3.0)).sqrt(); }"),
     "argmax": ("i32", "i32", "i64", "0", "if a[i] < k && b[i] > m { m = b[i]; s = i; }", "if (a[i] < k && b[i] > m) { m = b[i]; s = i; }"),
 }
-CT = {"u8": "uint8_t", "i32": "int32_t", "i64": "int64_t", "f64": "double", "f32": "float"}
+CT = {"u8": "uint8_t", "i16": "int16_t", "i32": "int32_t", "i64": "int64_t", "f64": "double", "f32": "float"}
 REPS = max(4, 300000 // (N + 20)); FUNC = opts.get("places", "0")
 def opt(k, pc):
     e, e2, r, s0, body, *_ = L[k]; fl = e[0] == "f"; m = "var m: i32 = -1; " if k == "argmax" else ""
