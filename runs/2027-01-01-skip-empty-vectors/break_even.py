@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Chains of k steps behind `if a[i] < percent`, for more frequencies than in the run on `if`, ns per 1,000 elements,
 with OLD and NEW compilers. Also a pattern that the processor learns and that leaves no vector empty: one
-element in every 4, 8 or 16. Usage, from the project root: break_even.py OLD NEW [--all]. Without --all, loops
+element in every 4, 8 or 16. Usage, from the project root: break_even.py OLD NEW [--all] [--n=1000]. With 250,000
+elements the processor cannot learn which of them need the work; with 1,000, over and over, it mostly does. Without --all, loops
 that compile to the same bytes with both are left out."""
 import os, subprocess, sys
 D = os.path.dirname(os.path.abspath(__file__)); every = "--all" in sys.argv; old, new = [a for a in sys.argv[1:] if a[0] != "-"]
-sys.argv = ["ifs.py", "1", "-", f"old={old}", f"new={new}"]; exec(open(f"{D}/../2027-01-01-if-conversion/ifs.py").read().split("run = lambda")[0])
+sys.argv = ["ifs.py", "1", "-", f"old={old}", f"new={new}", *[a for a in sys.argv if a[:4] == "--n="]]; exec(open(f"{D}/../2027-01-01-if-conversion/ifs.py").read().split("run = lambda")[0])
 PC = [0, 1, 3, 5, 10, 20, 30, 50, 100, "1/4", "1/8", "1/16"]; worst = []
 print(f"{'':36}" + "".join(f"{f'{p}%' if type(p) is int else p:>12}" for p in PC))
 for e, step, ks in [("i32", "(x{p} *% 3) ^ (x{p} >> 3)", (1, 2, 3, 4, 6, 8, 12, 16)), ("i32", "(x{p} +% 3) ^ (x{p} >> 3)", (2, 4, 6, 8, 12, 16, 24)), ("f64", "x{p} * 1.5 + 2.0", (1, 2, 4, 6, 8, 12)), ("f32", "x{p} * 1.5 + 2.0", (2, 4, 8, 12)),
@@ -22,6 +23,6 @@ for e, step, ks in [("i32", "(x{p} *% 3) ^ (x{p} >> 3)", (1, 2, 3, 4, 6, 8, 12, 
             ts = {n: [] for n in who}
             for _ in range(7):
                 for n in who: ts[n].append(int(subprocess.run(["taskset", "-c", CPU, f"lab/g-{n}"], capture_output=True, text=True).stdout.split()[0]) / REPS)
-            a, b = (min(ts[n]) for n in who); rows.append(f"{a:6.0f}{b:6.0f}"); worst.append((a / b, f"{e} {step} k={k} {pc}"))
+            a, b = (min(ts[n]) for n in who); a, b = a * 1000 / N, b * 1000 / N; rows.append(f"{a:6.0f}{b:6.0f}"); worst.append((a / b, f"{e} {step} k={k} {pc}"))
         if rows: print(f"{e:4}{step:28} k={k:2}{''.join(rows)}", flush=True)
 print("worst before/after:"); [print(f"  {r:.2f}  {t}") for r, t in sorted(worst)[:12]]

@@ -1,0 +1,122 @@
+//! out: 0 7 9223372036854775807 4 -0 5 1900 1900 1900 1900 1900 1900 1900 1900 1900 1900 1900
+//! stress: 24
+// A vector in which no element needs the work behind a condition jumps over it. Each function has one thing that
+// must still be right then. `rare` is true for one element in every 97, so most vectors are skipped, and some not.
+
+// The partial result of a maximum that no vector ever joins must not be the lowest number of its lanes.
+fn never_max(n: i64{0..1000000}, a: &[i16; n], k: i16) -> u64 {
+    var m: u64 = 0;
+    for i in 0..n { if a[i] < k { let x = u64(u8%(a[i])) >> 2; if x > m { m = x; } } }
+    return m;
+}
+fn never_max_from(n: i64{0..1000000}, a: &[i32; n], k: i32) -> u32 {
+    var m: u32 = 7;
+    for i in 0..n { if a[i] < k { m = max(m, u32(u8%(a[i]))); } }
+    return m;
+}
+fn never_min(n: i64{0..1000000}, a: &[i64; n], k: i64) -> i64 {
+    var m: i64 = 9223372036854775807;
+    for i in 0..n { if a[i] < k { m = min(m, a[i] ^ 77); } }
+    return m;
+}
+fn never_and(n: i64{0..1000000}, a: &[u8; n], k: u8) -> u32 {
+    var m: u32 = 4;
+    for i in 0..n { if a[i] > k { m = m & u32(a[i]); } }
+    return m;
+}
+fn never_sum(n: i64{0..1000000}, a: &[f64; n], k: f64) -> f64 {
+    var s: f64 = -0.0;
+    for i in 0..n { if a[i] < k { s = s +~ sqrt(a[i] * 2.0); } }
+    return s;
+}
+// Counted after the work, whether or not it is done.
+fn beside(n: i64{0..1000000}, a: &[i32; n], b: &[i32; n], d: &mut [i32; n], k: i32) -> i64 {
+    var s: i64 = 0;
+    for i in 0..n {
+        if a[i] < k { let x = (b[i] *% 31) ^ (b[i] >> 3); let y = (x *% 31) ^ (x >> 3); d[i] = (y *% 31) ^ (y >> 3); }
+        if b[i] == 1 { s = s +% 1; }
+    }
+    return s;
+}
+fn step(x: i32) -> i32 { return (x *% 31) ^ (x >> 3); }
+
+fn main() -> i32 effects io, alloc {
+    region {
+        let n: i64 = 1900;
+        let a = alloc [i32; n]; let b = alloc [i32; n]; let d = alloc [i32; n]; let e = alloc [i32; n]; let w = alloc [u8; n]; let knob = alloc [i32; 1];
+        let small = alloc [i16; n]; let long = alloc [i64; n]; let fl = alloc [f64; n];
+        print_u64(never_max(_, &small, -5)); print(_, " ");
+        print_u64(u64(never_max_from(_, &a, -5))); print(_, " ");
+        print_i64(never_min(_, &long, -5)); print(_, " ");
+        print_u64(u64(never_and(_, &w, 200))); print(_, " ");
+        if bits(never_sum(_, &fl, -5.0)) == 9223372036854775808 { print(_, "-0 "); } else { print(_, "+0 "); }
+        b[3] = 1; b[40] = 1; b[41] = 1; b[1000] = 1; b[1899] = 1;
+        print_i64(beside(_, &a, &b, &mut d, knob[0])); print(_, " ");
+
+        for i in 0..n { a[i] = i32(i % 97); b[i] = i32%(i *% 7919) ^ 1234; d[i] = i32(i); e[i] = i32(i) + 5; }
+        let k = knob[0] +% 1;
+        var good: i64 = 0;
+
+        // A choice between the work and another value, used by something that always runs.
+        for i in 0..n { var x = b[i]; if a[i] < k { x = step(step(step(x))); } d[i] = x +% 3; }
+        for i in 0..n { var x = b[i]; if i % 97 == 0 { x = step(step(step(x))); } if d[i] == x +% 3 { good = good +% 1; } }
+        print_i64(good); print(_, " "); good = 0;
+
+        // Two conditions that must both hold, and two of which one is enough.
+        for i in 0..n { d[i] = 9; if a[i] < k && b[i] > 0 { d[i] = step(step(step(b[i]))); } }
+        for i in 0..n { var x: i32 = 9; if i % 97 == 0 { if b[i] > 0 { x = step(step(step(b[i]))); } } if d[i] == x { good = good +% 1; } }
+        print_i64(good); print(_, " "); good = 0;
+        for i in 0..n { if a[i] < k || a[i] == 60 { d[i] = step(step(step(b[i]))); } else { d[i] = b[i]; } }
+        for i in 0..n { var x = b[i]; if i % 97 == 0 { x = step(step(step(x))); } if i % 97 == 60 { x = step(step(step(x))); } if d[i] == x { good = good +% 1; } }
+        print_i64(good); print(_, " "); good = 0;
+
+        // The work is on the side where the condition does not hold.
+        for i in 0..n { if a[i] >= k { d[i] = 4; } else { d[i] = step(step(step(b[i]))); } }
+        for i in 0..n { var x: i32 = 4; if i % 97 == 0 { x = step(step(step(b[i]))); } if d[i] == x { good = good +% 1; } }
+        print_i64(good); print(_, " "); good = 0;
+
+        // An array that is always written, then perhaps written again, then read: the order must stay.
+        for i in 0..n { e[i] = b[i] ^ 5; if a[i] < k { e[i] = step(step(step(b[i]))); } d[i] = e[i] +% 1; e[i] = d[i] ^ a[i]; }
+        for i in 0..n { var x = b[i] ^ 5; if i % 97 == 0 { x = step(step(step(b[i]))); } if d[i] == x +% 1 && e[i] == (x +% 1) ^ a[i] { good = good +% 1; } }
+        print_i64(good); print(_, " "); good = 0;
+
+        // What the work loads is overwritten afterwards, always.
+        for i in 0..n { e[i] = b[i]; }
+        for i in 0..n { if a[i] < k { d[i] = step(step(step(e[i]))); } e[i] = 8; }
+        for i in 0..n { if e[i] == 8 && (i % 97 != 0 || d[i] == step(step(step(b[i])))) { good = good +% 1; } }
+        print_i64(good); print(_, " "); good = 0;
+
+        // What is written back is not what was there last.
+        for i in 0..n { d[i] = 3; }
+        var olds: i32 = 0;
+        for i in 0..n { let old = d[i]; d[i] = b[i]; d[i] = select(a[i] < k, step(step(step(b[i]))), old); olds = olds +% old; }
+        for i in 0..n { var x: i32 = 3; if i % 97 == 0 { x = step(step(step(b[i]))); } if d[i] == x && olds == 5700 { good = good +% 1; } }
+        print_i64(good); print(_, " "); good = 0;
+
+        // Much work for one condition and little for another, which still has to be done.
+        for i in 0..n { d[i] = 3; }
+        for i in 0..n { if a[i] < k { d[i] = step(step(step(b[i]))); } else if a[i] == 60 { d[i] = 1; } }
+        for i in 0..n { var x: i32 = 3; if i % 97 == 0 { x = step(step(step(b[i]))); } if i % 97 == 60 { x = 1; } if d[i] == x { good = good +% 1; } }
+        print_i64(good); print(_, " "); good = 0;
+
+        // A product of values that the work changes, and of others that only the work makes.
+        var m: i32 = 1; var q: i32 = 1;
+        for i in 0..n { var x = b[i]; if a[i] < k { x = step(step(x)); m = m *% (step(step(step(x))) | 1); } m = m *% ((x ^ 3) | 1); }
+        for i in 0..n { var x = b[i]; if i % 97 == 0 { x = step(step(x)); q = q *% (step(step(step(x))) | 1); } q = q *% ((x ^ 3) | 1); }
+        if m == q { good = 1900; }
+        print_i64(good); print(_, " "); good = 0;
+        // The same with two conditions around the second factor.
+        m = 1; q = 1;
+        for i in 0..n { var x = b[i]; if a[i] < k { x = step(step(x)); if b[i] > 0 { m = m *% (step(step(step(x))) | 1); } } m = m *% ((x ^ 3) | 1); }
+        for i in 0..n { var x = b[i]; if i % 97 == 0 { x = step(step(x)); if b[i] > 0 { q = q *% (step(step(step(x))) | 1); } } q = q *% ((x ^ 3) | 1); }
+        if m == q { good = 1900; }
+        print_i64(good); print(_, " "); good = 0;
+
+        // A condition that is the same in every turn.
+        let on = knob[0] > 3;
+        for i in 0..n { d[i] = a[i]; if on { d[i] = step(step(step(b[i]))); } if a[i] < k { e[i] = step(step(step(a[i] ^ 21))); } }
+        for i in 0..n { if d[i] == a[i] && (i % 97 != 0 || e[i] == step(step(step(21)))) { good = good +% 1; } }
+        print_i64(good); newline();
+    }
+    return 0;
+}

@@ -49,11 +49,11 @@ pub fn run(f: &mut Func, all: bool, tidy: impl Fn(&mut Func)) {
         let mut rare = false;
         match fits {
             Some((lane, turns, skip)) => {
-                let wide = f64::max(g.blocks[h].ins.iter().map(|&v| cycles(&g, v, Some(lane))).sum(), waiting(&g, &g.blocks[h].ins, lane));
+                let wide = f64::max(g.blocks[h].ins.iter().map(|&v| cycles(&g, v, Some(lane))).sum(), waiting(&g, &g.blocks[h].ins, lane, &|_| false));
                 let lanes = 32.0 / lane as f64;
                 if wide > WORSE * least * lanes {
                     // Too much work to do always, but perhaps not if a vector may jump over it.
-                    rare = skip.is_some_and(|s: Skip| s.pays(lanes, way(f, h, &body, 0.0, f64::min), way(f, h, &body, 0.0, f64::max), WORSE));
+                    rare = skip.is_some_and(|s: Skip| s.pays(lanes, way(f, h, &body, 0.0, f64::min), way(f, h, &body, 0.0, f64::max)));
                     if !all && !rare { continue; }
                 }
                 // The turns left over are done one by one. If that would cost much more than the branches
@@ -166,20 +166,21 @@ pub fn cycles(f: &Func, v: V, lane: Option<i64>) -> f64 {
 /// lanes, which took as long as 120 to 190 would.
 const WINDOW: f64 = 140.0;
 /// The cycles of a turn that is mostly waiting: each instruction of a long chain waits for the one before,
-/// and only so many turns overlap.
-pub fn waiting(f: &Func, ins: &[V], lane: i64) -> f64 {
+/// and only so many turns overlap. `free`: what becomes no instruction.
+pub fn waiting(f: &Func, ins: &[V], lane: i64, free: &dyn Fn(V) -> bool) -> f64 {
     let mut ready: HashMap<V, f64> = HashMap::new();
     let mut count = 0.0;
     for &v in ins {
         let o = &f.ops[v as usize];
         let takes = match o {
             Op::CI(_) | Op::CF(_) => continue,
+            _ if free(v) => 0.0,
             Op::Bin(BO::FDiv, ..) => 12.0, Op::Un(UO::Sqrt, _) => 16.0,
             Op::Bin(BO::Mul | BO::Mul32, ..) => if lane >= 4 { 10.0 } else { 5.0 },
             Op::Bin(BO::FAdd | BO::FSub | BO::FMul | BO::FMin | BO::FMax | BO::FAddR | BO::FMulR, ..) | Op::Load(..) => 4.0,
             _ => 1.0,
         };
-        count += 1.0;
+        if takes > 0.0 { count += 1.0; }
         let at = o.uses().iter().filter_map(|u| ready.get(u)).fold(0.0, |a: f64, &b| a.max(b));
         ready.insert(v, at + takes);
     }

@@ -51,10 +51,17 @@ pub struct Skip {
     pub instead: HashMap<V, V>,
     /// Estimated cycles of `Work`, and of the rest, for one vector.
     pub work: f64, pub rest: f64,
+    /// Cycles that jumping over `Work` saves for certain: without the time its instructions may wait for each other.
+    pub sure: f64,
 }
 
 /// Cycles lost when the processor guesses a branch wrong.
 pub const MISS: f64 = 16.0;
+/// How much slower than its branches a loop may be by the estimate, at the worst share of elements. That
+/// happens if the processor has learnt where the elements are, which takes the same answers many times over.
+/// When they are new, no loop that this lets through was slower in our measurements. A limit of 1.1 would
+/// leave square roots and divisions of `f64` scalar (notes/design/skip-empty-vectors.md).
+const LIMIT: f64 = 1.5;
 /// How often a condition may hold. Nothing in the program says it, so each of these must do.
 const SHARES: [f64; 9] = [0.0, 0.01, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 1.0];
 /// Cycles of a branch on a condition that holds with probability `p`, independently each time.
@@ -66,11 +73,11 @@ impl Skip {
         let some = 1.0 - (1.0 - p).powf(lanes * self.when.len() as f64);
         self.rest + 1.0 + some * self.work + wrong * guess(some)
     }
-    /// Whether the loop is at most `worse` times as slow as one element at a time with its branches, which
+    /// Whether the loop is at most `LIMIT` times as slow as one element at a time with its branches, which
     /// takes between `least` and `most` cycles, whatever the share of elements, and whether or not the
     /// processor has learnt where they are.
-    pub fn pays(&self, lanes: f64, least: f64, most: f64, worse: f64) -> bool {
-        [0.0, 1.0].iter().all(|&w| SHARES.iter().all(|&p| self.cycles(p, lanes, w) <= worse * lanes * (least + p * (most - least) + w * guess(p))))
+    pub fn pays(&self, lanes: f64, least: f64, most: f64) -> bool {
+        [0.0, 1.0].iter().all(|&w| SHARES.iter().all(|&p| self.cycles(p, lanes, w) <= LIMIT * lanes * (least + p * (most - least) + w * guess(p))))
     }
 }
 
@@ -157,7 +164,7 @@ impl Body<'_> {
         // What decides it runs always, with everything that this is computed from.
         let mut first: HashSet<V> = when.iter().flatten().map(|l| l.0).collect();
         for &v in list.iter().rev() { if first.contains(&v) { first.extend(self.op(v).uses()); } }
-        let mut s = Skip { when, place: HashMap::new(), terms: vec![], instead: HashMap::new(), work: 0.0, rest: 0.0 };
+        let mut s = Skip { when, place: HashMap::new(), terms: vec![], instead: HashMap::new(), work: 0.0, rest: 0.0, sure: 0.0 };
         let mut memory: Vec<(V, bool, Place)> = vec![];
         for &v in &list {
             let access = match *self.op(v) { Op::Load(b, _) => Some((root(self.f, b), false)), Op::Store(_, b, ..) => Some((root(self.f, b), true)), _ => None };
@@ -166,12 +173,15 @@ impl Body<'_> {
             let mut place = if tail || work { Place::Tail } else { Place::Head };
             // The arithmetic of addresses and the counter stays in front: it costs little and nothing may go without it.
             if self.scalar.contains(&v) { place = Place::Head; }
-            else if !tail && extra[&v] && !first.contains(&v) { place = Place::Work; }
-            else if let (false, true, Op::Sel(c, x, y)) = (tail, work, self.op(v).clone()) {
-                let gone = |t: bool| implies(&and(&n.of[&v], c, t), &s.when);
-                let left = if gone(true) { Some(y) } else if gone(false) { Some(x) } else { None };
-                let left = left.and_then(|l| if s.place.get(&l) == Some(&Place::Work) { s.instead.get(&l).copied() } else { Some(l) });
-                if let Some(l) = left { s.instead.insert(v, l); place = Place::Work; }
+            else {
+                // A selection that reads the work may still have a known value without it.
+                if let (false, Op::Sel(c, x, y)) = (tail, self.op(v).clone()) {
+                    let gone = |t: bool| implies(&and(&n.of[&v], c, t), &s.when);
+                    let now = |w: V| if s.place.get(&w) == Some(&Place::Work) { s.instead.get(&w).copied() } else { Some(w) };
+                    let left = if gone(true) { now(y) } else if gone(false) { now(x) } else { now(x).filter(|&l| now(y) == Some(l)) };
+                    if let (Some(l), true) = (left, work || extra[&v]) { s.instead.insert(v, l); }
+                }
+                if !tail && !first.contains(&v) && (extra[&v] || s.instead.contains_key(&v)) { place = Place::Work; }
             }
             s.place.insert(v, place);
             if let Some((r, w)) = access { memory.push((r, w, place)); }
@@ -193,8 +203,11 @@ impl Body<'_> {
         let (mut work, mut rest) = (0.0, 0.0);
         for &v in &list { let c = cycles(self.f, v, Some(self.lane)); if s.place[&v] == Place::Work { work += c } else { rest += c } }
         for &p in s.terms.iter().flatten() { if p == Place::Work { work += 1.0 / 3.0 } else { rest += 1.0 / 3.0 } }
+        // A truncation to the width of the lane is no instruction.
+        let free = |v: V| matches!(self.op(v), Op::Un(UO::Wrap, _)) && self.f.ty[v as usize].size() >= self.lane;
+        s.sure = work - list.iter().filter(|&&v| s.place[&v] == Place::Work && free(v)).map(|&v| cycles(self.f, v, Some(self.lane))).sum::<f64>();
         let (own, other): (Vec<V>, Vec<V>) = list.iter().partition(|v| s.place[v] == Place::Work);
-        (s.work, s.rest) = (work.max(waiting(self.f, &own, self.lane)), rest.max(waiting(self.f, &other, self.lane)));
+        (s.work, s.rest) = (s.sure.max(waiting(self.f, &own, self.lane, &free)), rest.max(waiting(self.f, &other, self.lane, &free)));
         (work > 0.0).then_some(s)
     }
 }

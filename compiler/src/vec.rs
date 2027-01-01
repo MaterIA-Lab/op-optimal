@@ -437,7 +437,7 @@ fn try_loop(f: &mut Func, h: B, min: i64, all: bool) -> Option<(i64, B)> {
     let Ready { iv, at, bound, inside, reds, lane, planned: Planned { plan, tests, stores, mut known, partials, .. }, skip } = examine(f, h, min)?;
     // Work that costs as much as a wrong guess of the jump is never slower to jump over, however often the
     // condition holds. For less, `flatten` decides, because it knows what the alternative is.
-    let skip = skip.filter(|s| all || s.work >= skip::MISS || f.rare.contains(&h));
+    let skip = skip.filter(|s| all || s.sure >= skip::MISS || f.rare.contains(&h));
     let bl = f.blocks[h].clone();
     let Term::Br(c, _, ta, exit, ea) = &bl.term else { unreachable!() };
     let others = || (0..bl.params.len()).filter(|&k| k != at);
