@@ -22,7 +22,18 @@ rule avoids it, or if the work cannot be told apart from the rest by a rule that
 [`designs.c`](../../runs/2027-01-01-skip-empty-vectors/designs.c), ns per 1,000 elements
 ([all](../../runs/2027-01-01-skip-empty-vectors/designs.txt)):
 
-@@DESIGNS@@
+| Share of elements that need the work | 0% | 1% | 3% | 10% | 20% | 50% | 100% |
+|---|---|---|---|---|---|---|---|
+| `i32`, 5 rounds of products: branches | 269 | 363 | 523 | 632 | 686 | 996 | 1849 |
+| always in vectors, no test | 416 | 416 | 416 | 416 | 416 | 416 | 416 |
+| A. test, then vectors | 61 | 99 | 102 | 269 | 384 | 423 | 420 |
+| B. test, then one by one | 59 | 69 | 111 | 295 | 481 | 998 | 1822 |
+| C. test, then each set bit | 62 | 116 | 110 | 292 | 558 | 1219 | 2314 |
+| `f64`, 3 roots and 2 divisions: branches | 401 | 496 | 624 | 783 | 1438 | 3379 | 6784 |
+| always in vectors, no test | 3333 | 3333 | 3333 | 3333 | 3333 | 3333 | 3333 |
+| A | 109 | 185 | 294 | 1187 | 2067 | 3160 | 3333 |
+| B | 112 | 179 | 206 | 680 | 1432 | 3379 | 6784 |
+| C | 114 | 165 | 198 | 679 | 1432 | 3379 | 6784 |
 
 - **A. A test in the vector loop, work in vectors** (chosen). Best with integer work at nearly every frequency.
 - **B. A vector scan that hands a group with work to the scalar loop.** As good when the condition is rare, and better
@@ -65,15 +76,15 @@ condition holds, so nine shares from 0 to 100% are tried, and the candidate with
 
 - **A loop that was a vector loop anyway** gets the jump only if Work costs at least those 16 cycles. Then it cannot lose by
   more than the test, however often the condition holds. gcc always jumps. With 8 cycles of work and answers the processor
-  has not seen, that made it up to 1.6 times as *slow* as our loop without a jump (`chain_f32` at 250,000 elements, 10%),
-  but 2 to 4 times as fast at 0 and 1%. We prefer not to lose.
+  has not seen, that made it 1.7 times as *slow* as our loop without a jump (`chain_f32`, 250,000 elements, 10%), but 2.4 to 8 times
+  as fast at 1 and 0%. We prefer not to lose.
 - **A loop that would otherwise stay scalar** becomes a vector loop with a jump if the estimate is at most 1.5× that of its
   branches at each of the nine shares, with the guesses right or wrong.
 
 **The 1.5 is a choice, and it breaks the 1.1× of the kill test in one situation**: the processor has learnt the answers,
 because the same data comes again and again or follows a short pattern. Then branches cost nothing, and a vector with one
 element that needs the work pays for all. A limit of 1.1 was tried and avoids most of it, but leaves `heavy_f64` and every
-square root of `f64` scalar, which lose 1.2 to 4.8 times on new data. See the tables of the run.
+square root of `f64` scalar, although a vector loop makes them 1.2 to 3.3 times as fast on new data. See the tables of the run.
 
 **Arrays of 1,000 elements that are processed thousands of times are learnt**, also if their contents are random. This
 misled the earlier run on `if`, which said otherwise. Measure with 1,000 *and* with 250,000 elements.
@@ -84,4 +95,4 @@ misled the earlier run on `if`, which said otherwise. Measure with 1,000 *and* w
 - More than one jump in a body: two conditions with work of their own share one (`when` is then "either"), and work inside
   work is skipped with the outer one.
 - Repeating such a body four times. gcc does not either.
-- Long rows of steps that wait for each other stay scalar. Ours is slower there by the estimate; B would take them.
+- Long rows of steps that wait for each other stay scalar. By the estimate the vector loop would be slower; B could take them.
