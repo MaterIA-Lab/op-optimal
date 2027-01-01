@@ -286,7 +286,11 @@ fn simplify(f: &mut Func, v: V, pre: &mut Vec<V>) -> S {
             S::Keep
         }
         Op::Cmp(cc, a, b) => match (ci(f, a), ci(f, b)) { (Some(x), Some(y)) => S::New(Op::CI(cc.eval(x, y) as i64)), (Some(_), None) => S::New(Op::Cmp(cc.swap(), b, a)), _ if a == b => S::New(Op::CI(cc.eval(0, 0) as i64)), _ => S::Keep },
-        Op::Sel(c, a, b) => match ci(f, c) { Some(k) => S::Same(if k != 0 { a } else { b }), None if a == b => S::Same(a), _ => S::Keep },
+        Op::Sel(c, a, b) => match ci(f, c) { Some(k) => S::Same(if k != 0 { a } else { b }), None if a == b => S::Same(a), None => {
+            // The same choice made again, on a side where its answer is known.
+            let (x, y) = (match f.ops[a as usize] { Op::Sel(k, x, _) if k == c => x, _ => a }, match f.ops[b as usize] { Op::Sel(k, _, y) if k == c => y, _ => b });
+            if (x, y) != (a, b) { S::New(Op::Sel(c, x, y)) } else { S::Keep }
+        } },
         Op::PtrAdd(a, b, _) if ci(f, b) == Some(0) => S::Same(a),
         _ => S::Keep,
     }
