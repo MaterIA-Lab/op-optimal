@@ -1,0 +1,17 @@
+//! out: 0 0 0 -1 255 0
+// Shifts by more than the width of the vector lanes in which they are computed. x86 leaves zeros or copies
+// of the sign; WebAssembly would take the amount modulo the width.
+fn main() -> i32 effects io, alloc {
+    region {
+        let n: i64 = 600;
+        let a = alloc [u8; n]; let s = alloc [i8; n]; let d = alloc [u8; n]; let e = alloc [i8; n]; let f = alloc [i16; n]; let g = alloc [i16; n]; let h = alloc [i16; n];
+        for i in 0..n { a[i] = 255; s[i] = -5; }
+        for i in 0..n { d[i] = u8%((u32(a[i]) *% u32(a[i])) >> 31); }
+        for i in 0..n { e[i] = i8%(i32(s[i]) >> 30); }
+        for i in 0..n { f[i] = i16%(u32(a[i]) << 24); }
+        for i in 4..500 { g[i] = i16%((u32(a[i]) *% u32(a[i + 1])) >> 31); h[i] = i16%((u32(a[i]) *% u32(a[i + 1])) >> 17); }
+        print_i64(i64(g[100])); print(_, " "); print_i64(i64(h[101])); print(_, " ");
+        print_u64(u64(d[599])); print(_, " "); print_i64(i64(e[599])); print(_, " "); print_u64(u64(a[599])); print(_, " "); print_i64(i64(f[599])); newline();
+    }
+    return 0;
+}

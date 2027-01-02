@@ -689,6 +689,41 @@
       "how_es": "Si un programa pregunta si a[i] es lo bastante pequeño y luego usa a[i] como posición, el compilador no relaciona las dos cosas, porque la lista podría haber cambiado entre medias. Pensábamos seguir el estado de cada lista para que lo hiciera. Antes comprobamos si alguien lo necesita.",
       "compared_with_es": "El cambio previsto se iba a medir frente al compilador actual, que no dejó nada que mejorar.",
       "faster_where_es": "No se construyó nada, así que nada fue más rápido ni más lento. La IA dio primero un nombre al elemento, como se suele hacer en C y Rust, y eso ya funciona."
+    },
+    {
+      "id": "2027-01-02-webassembly",
+      "path": "runs/2027-01-02-webassembly/",
+      "title": "The same program in the browser",
+      "date": "2027-01-02 03:20",
+      "verdict": "promising",
+      "milestone": 2,
+      "summary": "The compiler now also writes WebAssembly, the format that browsers run, from the same internal program as the Linux version. The six test programs give identical results in both, and in Node they run at 1.41 times the speed of what the C compiler clang produces for the browser. Without the image blur, which weighs most, it is 1.09 times.",
+      "model": "claude-opus-5-6 (configured id; the serving model may differ)",
+      "agent": "claude",
+      "host": "cloud-xeon-2.3-2c",
+      "result": "1.41× [1.40, 1.41] clang's WebAssembly over six kernels, 0.96× to 4.94× per kernel, 1.09× without blur; 1.26× the time of the native programs; 8,000 random programs built three ways with no mismatch",
+      "baseline": "clang 18.1 --target=wasm32 -O3 -msimd128, the faster of 32-bit and 64-bit indices, in the same Node 22",
+      "closes": [
+        "WebAssembly back end",
+        "order of float sums across targets"
+      ],
+      "opens": [
+        "loops written directly in main stay in the slow code of an engine",
+        "functions that a page can call"
+      ],
+      "cost": "not captured",
+      "speedup": [
+        1.41,
+        1.41
+      ],
+      "how": "Programs for Linux and for the browser share every step but the last. That last step now has a second version that writes WebAssembly. Each group of 32 bytes that the Linux program handles at once becomes two groups of 16, the size browsers offer, so both versions do the same work in the same order.",
+      "compared_with": "The same algorithms in C, translated to WebAssembly by clang with full optimisation and run in the same program (Node 22, which uses the engine of Chrome). C was built with 32-bit and with 64-bit positions and the faster one counts. Rust could not be installed for WebAssembly on this machine.",
+      "faster_where": "4.9× on the image blur, 1.37× on the matrix product, 1.15× on SHA-256 and 1.05× on the prime sieve; 0.99× on following pointers and 0.96× on the sparse product, so slightly slower there. All on one shared machine. Against our own Linux programs it takes between 1.04 and 1.72 times as long. Loops written directly in the main function are not measured and stay slow.",
+      "title_es": "El mismo programa en el navegador",
+      "result_es": "Mismos resultados en Linux y en el navegador, y 1,41 veces la velocidad del C de clang para el navegador, de media en seis pruebas (1,09 sin el desenfoque de imagen).",
+      "how_es": "Los programas para Linux y para el navegador comparten todos los pasos menos el último. Ese último paso tiene ahora una segunda versión que escribe WebAssembly, el formato que ejecutan los navegadores. Cada grupo de 32 bytes que el programa de Linux trata de una vez se convierte en dos de 16, el tamaño que ofrecen los navegadores, así que las dos versiones hacen el mismo trabajo en el mismo orden.",
+      "compared_with_es": "Los mismos algoritmos en C, traducidos a WebAssembly por clang con toda la optimización y ejecutados en el mismo programa (Node 22, que usa el motor de Chrome). C se compiló con posiciones de 32 y de 64 bits y cuenta la versión más rápida. Rust no se pudo instalar para WebAssembly en esta máquina.",
+      "faster_where_es": "4,9× en el desenfoque de imagen, 1,37× en el producto de matrices, 1,15× en SHA-256 y 1,05× en la criba de primos; 0,99× al seguir punteros y 0,96× en el producto disperso, donde es algo más lento. Todo en una sola máquina compartida. Frente a nuestros propios programas de Linux tarda entre 1,04 y 1,72 veces más. Los bucles escritos directamente en la función principal no se han medido y siguen siendo lentos."
     }
   ]
 }

@@ -1,0 +1,13 @@
+//! out: 5 nan 5 nan -0 +0 +0 -0
+// min and max of floats give the second operand if either is a NaN or both are zeros. Not in a loop, so not in vectors.
+fn show(x: f64) effects io, alloc {
+    if x != x { print(_, "nan"); } else { if x == 0.0 { if bits(x) == 0 { print(_, "+0"); } else { print(_, "-0"); } } else { print_i64(5); } }
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [f64; 4]; a[0] = a[3] / a[3]; a[1] = 5.0; a[2] = -a[3];
+        show(min(a[0], a[1])); print(_, " "); show(min(a[1], a[0])); print(_, " "); show(max(a[0], a[1])); print(_, " "); show(max(a[1], a[0])); print(_, " ");
+        show(min(a[3], a[2])); print(_, " "); show(min(a[2], a[3])); print(_, " "); show(max(a[2], a[3])); print(_, " "); show(max(a[3], a[2])); newline();
+    }
+    return 0;
+}

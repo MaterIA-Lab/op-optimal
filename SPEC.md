@@ -111,7 +111,12 @@ The notes of `E-PROOF` give the inequality needed, the case in which it fails (f
 
 `parse → sema (types, obligations, SSA) → opt (inline, value numbering, loop-invariant motion, flatten branches, vectorise, keep carried values, reorder chains) → x64 (registers, check of the registers, encoding) → elf`. It writes machine code and the ELF file itself: no LLVM, C compiler, assembler, linker or libc. Stage 0 is written in Rust with no dependencies.
 
-The target is Linux on x86-64-v3 (AVX2, BMI2).
+There are two targets. Both start from the same optimised SSA, so they run the same loops in the same order, and a program prints the same on both, but for the differences below.
+
+- **x86-64** (the default): Linux on x86-64-v3 (AVX2, BMI2).
+- **WebAssembly** (`--target=wasm32`): `wasm.rs` takes the place of `x64` and `elf` and writes a module with 128-bit SIMD ([how](notes/design/webassembly.md)). It imports only what it uses of `fd_write`, `fd_read`, `clock_time_get` and `proc_exit` from WASI preview 1. [`web/optimal.mjs`](web/optimal.mjs) provides them in a browser or in Node.
+
+What differs in WebAssembly: all memory together stays under 4 GiB (64 GiB on x86-64); beyond that the program stops with the same `out of memory` trap. A failed system call gives a negative number on both, but not the same one. The bits of a NaN depend on the processor and the engine. An engine may refuse to run a program, or stop it, for limits of its own, such as the size of its stack.
 
 The vectoriser computes innermost loops in lanes of 8, 16, 32 or 64 bits, the narrowest in which every result is identical to the one the written types give ([how](notes/design/narrow-lanes.md)). This changes speed, never a value. A small vector body is repeated four times between two tests of the counter ([why](notes/design/unrolling.md)).
 
@@ -131,5 +136,5 @@ What "proved" rests on today, stated plainly:
 
 - The **prover is not trusted**. It searches for a certificate, and `compiler/src/kernel.rs` (82 lines, independent arithmetic) re-checks every one.
 - The **register allocator is not trusted**. `compiler/src/regcheck.rs` (110 lines, no shared logic) follows what every register and stack slot holds on every path, and nothing is written unless each read finds its value. It also checks that no write or call comes between a load and the instruction it was moved into.
-- **Still trusted, not verified:** the translation from source to obligations and facts (`sema.rs`), including the note that an index needs no condition (its proof is checked by the kernel, its use is not), the division of a proof into cases (`cases.rs`, which visits every case; the kernel re-checks each), every optimisation, instruction encoding, the register checker itself, and the Rust compiler that builds stage 0. A bug there can break safety. Tests, a differential fuzzer and a fuzzer that asks for proofs of false statements look for such bugs; they do not prove their absence.
+- **Still trusted, not verified:** the translation from source to obligations and facts (`sema.rs`), including the note that an index needs no condition (its proof is checked by the kernel, its use is not), the division of a proof into cases (`cases.rs`, which visits every case; the kernel re-checks each), every optimisation, instruction encoding, all of the WebAssembly back end (an engine checks its types and that no access leaves the memory of the program, not that the result is right), the register checker itself, and the Rust compiler that builds stage 0. A bug there can break safety. Tests, a differential fuzzer and a fuzzer that asks for proofs of false statements look for such bugs; they do not prove their absence.
 - Running out of stack is not checked.

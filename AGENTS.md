@@ -76,7 +76,7 @@ The prompts, skills, MCP servers and models used here are part of the research a
 - **Ideas are not rules.** [notes/ideas.md](notes/ideas.md) collects what the owner and the agents suggest, including taking structures from C and Rust. Use, change or drop an idea on evidence, and write down which and why.
 - Ask the programmer for a fact only if it improves the code or the safety.
 - **Name.** The language is Optimal (Optimal Code); files end in `.opt`.
-- **Build and test** (all from the project root, about six minutes in total on two cores):
+- **Build and test** (all from the project root, about ten minutes in total on two cores; the tests and the fuzzer also run every program as WebAssembly and need Node, `WASM=0` leaves that out):
 
   ```sh
   (cd compiler && cargo build --release && cargo test --release)
@@ -87,7 +87,7 @@ The prompts, skills, MCP servers and models used here are part of the research a
 
 - **A fuzzer mismatch or an accepted unsafe program stops all other work.** `python tests/reduce.py SEED` shrinks one that involves the vectoriser. Add the shrunk program to `tests/`. The same goes for a false statement that `prove_fuzz.py` gets accepted.
 - **After changing a rule that safety depends on**, add a fault for it to `tests/mutants.py` and check that the tests catch it (`python tests/mutants.py <name>`). A test in `tests/fail/` must say which message it expects (`//! says:`).
-- **No tools underneath.** The compiler has no dependencies and writes the binary itself. Do not add LLVM, an assembler, a linker or a crate. gcc, clang and rustc are only references in `bench/`.
+- **No tools underneath.** The compiler has no dependencies and writes the binary itself. Do not add LLVM, an assembler, a linker or a crate. gcc, clang and rustc are only references in `bench/`, and Node only runs the modules we write.
 - **`compiler/src/kernel.rs` is the trusted proof checker.** Keep it small and independent of the prover. Changing it needs its own commit and explanation.
 - **Never recognise a benchmark.** Optimisations must be stated as general rules. The C and Rust references must stay as good as we can write them.
-- **Benchmarks:** `python bench/bench.py [results.json]`; `ROUNDS=15` for a result to publish. Do not run anything else at the same time. Every program must print the same checksum.
+- **Benchmarks:** `python bench/bench.py [results.json]`; `ROUNDS=15` for a result to publish. Do not run anything else at the same time. Every program must print the same checksum. `python bench/wasm.py` does the same for WebAssembly against clang.

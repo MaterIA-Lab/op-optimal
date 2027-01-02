@@ -1,0 +1,4 @@
+//! exit: 255
+//! out: 
+// The system sees the low byte of the result.
+fn main() -> i32 { return -1; }

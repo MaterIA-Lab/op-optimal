@@ -1,0 +1,9 @@
+//! exit: 101
+//! out: 7
+//! err: trap: out of memory failed at
+// 6 GiB of addresses do not exist in 32 bits. The program must stop with a trap, not wrap around to address 0.
+fn main() -> i32 effects io, alloc {
+    region { let a = alloc [u8; 16]; a[3] = 7; print_i64(i64(a[3])); newline(); }
+    region { let b = alloc [i64; 805306368]; b[805306367] = 1; print_i64(b[805306367]); }
+    return 0;
+}

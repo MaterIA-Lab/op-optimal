@@ -83,7 +83,11 @@ pub struct Func { pub name: String, pub params: Vec<V>, pub blocks: Vec<Block>, 
     pub free: std::collections::HashMap<V, V>,
     /// Loops, by their block, that are only worth a vector loop if it can jump over the work that no element
     /// of a vector needs.
-    pub rare: std::collections::HashSet<B> }
+    pub rare: std::collections::HashSet<B>,
+    /// An engine compiles the result again while the program runs (WebAssembly). It divides by constants
+    /// with the upper half of a product, which WebAssembly cannot express. And it first compiles each function
+    /// quickly and badly, then well, but it cannot change a function that is running.
+    pub engine: bool }
 
 impl Op {
     pub fn uses(&self) -> Vec<V> {
@@ -127,7 +131,7 @@ impl Term {
     }
 }
 impl Func {
-    pub fn new(name: &str, ret: Option<P>) -> Func { Func { name: name.into(), params: vec![], blocks: vec![Block::default()], ops: vec![], ty: vec![], lanes: vec![], ret, free: Default::default(), rare: Default::default() } }
+    pub fn new(name: &str, ret: Option<P>) -> Func { Func { name: name.into(), params: vec![], blocks: vec![Block::default()], ops: vec![], ty: vec![], lanes: vec![], ret, free: Default::default(), rare: Default::default(), engine: false } }
     pub fn val(&mut self, op: Op, ty: P) -> V { self.ops.push(op); self.ty.push(ty); self.lanes.push(1); (self.ops.len() - 1) as V }
     pub fn dump(&self) -> String {
         let mut s = format!("fn {}({:?}) -> {:?}\n", self.name, self.params, self.ret);

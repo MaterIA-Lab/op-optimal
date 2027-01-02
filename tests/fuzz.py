@@ -3,11 +3,14 @@
 
 The generator builds a random program and, separately, computes what it must print using exact
 Python integers and the rules in SPEC.md. The compiled program must print the same, or trap
-exactly when the specification says so. Usage: fuzz.py [count] [first-seed]
+exactly when the specification says so, on x86-64 and as WebAssembly. Usage: fuzz.py [count] [first-seed]
 """
 import math, os, random, struct, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OPT = os.environ.get("OPTIMAL") or os.path.join(ROOT, "../compiler/target/release/optimal")
+# Every program is also built for WebAssembly and run in Node. WASM=0 leaves that out, for a compiler without it.
+WASM = os.environ.get("WASM") != "0"
+NODE = ["node", os.path.join(ROOT, "../web/run.mjs")]
 T = {f"{s}{b}": ((-(1 << b - 1), (1 << b - 1) - 1) if s == "i" else (0, (1 << b) - 1)) for s in "iu" for b in (8, 16, 32, 64)}
 
 class Trap(Exception): pass
@@ -996,15 +999,18 @@ def one(seed):
         f = os.path.join(d, "f.opt"); open(f, "w").write(src)
         # Second build: values placed at random, to reach register and spill combinations that ordinary
         # allocation rarely produces, and every branch of a loop flattened that can be.
-        for extra in ([], [f"--stress-alloc={seed + 1}", "--all-branches"]):
-            how = " ".join(["", *extra])
+        # Third build: WebAssembly, in Node, with one of the two ways to treat branches.
+        builds = [[], [f"--stress-alloc={seed + 1}", "--all-branches"]] + ([["--target=wasm32", *["--all-branches"] * (seed % 2)]] if WASM else [])
+        for extra in builds:
+            how = " ".join(["", *extra]); run = [*NODE, f[:-4]] if "--target=wasm32" in extra else [f[:-4]]
+            running = False
             try:
                 c = subprocess.run([OPT, "build", f, "-o", f[:-4], *extra], capture_output=True, text=True, timeout=60)
                 if c.returncode: return seed, f"compiler{how}: " + c.stderr[:600], rc
-                got = subprocess.run([f[:-4]], capture_output=True, text=True, timeout=.7 if rc == "hangs" else 10)
+                running = True; got = subprocess.run(run, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=(1.5 if len(run) > 1 else .7) if rc == "hangs" else 10)
             except subprocess.TimeoutExpired as x:
                 # The output before the endless loop must be complete, and nothing may follow it.
-                if rc == "hangs" and len(x.cmd) == 1 and (x.stdout or b"").decode() == out: continue
+                if rc == "hangs" and running and (x.stdout or b"").decode() == out: continue
                 return seed, f"timeout{how}: {(x.stdout or b'')[-200:]!r}", rc
             p = got
             if (p.stdout, p.returncode) != (out, rc): return seed, f"{how} expected rc={rc} {out[-200:]!r}\n got rc={p.returncode} {p.stdout[-200:]!r} {p.stderr!r}", rc

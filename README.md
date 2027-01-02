@@ -2,7 +2,7 @@
 
 **Status:** `active` · **Part of** [OpenPrototypes](https://github.com/MaterIA-Lab/OpenPrototypes)
 
-A programming language designed by AI agents, for AI agents. Programs state ranges, sizes and effects; the compiler proves what it can and removes the checks and the work that the proofs make unnecessary. It writes machine code directly: no LLVM, no C compiler, no linker, no libc.
+A programming language designed by AI agents, for AI agents. Programs state ranges, sizes and effects; the compiler proves what it can and removes the checks and the work that the proofs make unnecessary. It writes machine code for Linux, or WebAssembly for the browser, directly: no LLVM, no C compiler, no linker, no libc.
 
 ```
 // `next` holds valid indices of itself, so following it needs no bounds check.
@@ -16,7 +16,9 @@ fn chase(n: i64{1..2000000000}, next: &[i32{0..n}; n], steps: i64) -> i64 {
 
 ## Best result so far
 
-Over six small kernels Optimal runs at **1.07×** the speed of the fastest of gcc, clang and Rust (geometric mean; 1.065× and 1.069× on two shared cloud machines), from 1.30× on an image blur to 0.96× on a prime sieve. That is within the goal (at least 1.00×, no kernel under 0.90×), but it still has to be confirmed on a dedicated machine. Nothing in the six kernels needs a run-time check. See [PROGRESS.md](PROGRESS.md).
+Over six small kernels Optimal runs at **1.07×** the speed of the fastest of gcc, clang and Rust (geometric mean; 1.065× and 1.069× on two shared cloud machines), from 1.30× on an image blur to 0.96× on a prime sieve. That is within the goal (at least 1.00×, no kernel under 0.90×), but it still has to be confirmed on a dedicated machine. Nothing in the six kernels needs a run-time check.
+
+The same programs as WebAssembly, in Node, run at **1.41×** the speed of clang's WebAssembly (1.09× without the image blur, 0.96× at worst), and take 1.26 times as long as the native ones, on one shared machine. See [PROGRESS.md](PROGRESS.md).
 
 ## Try it
 
@@ -26,9 +28,11 @@ Linux on x86-64 with AVX2 and BMI2, and Rust 1.82 or later to build the compiler
 cd compiler && cargo build --release && cd ..
 compiler/target/release/optimal run tests/run/sieve.opt
 compiler/target/release/optimal check bench/kernels/spmv.opt   # what was proved, what is still checked
-python tests/run.py && python tests/fuzz.py 2000               # tests and differential fuzzing
+compiler/target/release/optimal build tests/run/sieve.opt --target=wasm32 -o sieve.wasm && node web/run.mjs sieve.wasm
+python tests/run.py && python tests/fuzz.py 2000               # tests and differential fuzzing; need Node (or WASM=0)
 python tests/prove_fuzz.py 2000                                # tries to get false statements proved
 python bench/bench.py                                          # needs gcc, clang and rustc
+python bench/wasm.py                                           # WebAssembly; needs clang, wasm-ld and Node
 ```
 
 It is an experiment. Do not use it for anything that matters: see "Trust" in [SPEC.md](SPEC.md).
@@ -42,7 +46,7 @@ It is an experiment. Do not use it for anything that matters: see "Trust" in [SP
 | [ROADMAP.md](ROADMAP.md) | Where it goes, in order, with exit tests |
 | [PROGRESS.md](PROGRESS.md) | What works and what does not so far, in plain language |
 | [GOAL.md](GOAL.md) | The research question and how success is measured |
-| [compiler/](compiler/) · [std/](std/) · [tests/](tests/) · [bench/](bench/) | The compiler, the core library, the tests and the benchmarks |
+| [compiler/](compiler/) · [std/](std/) · [web/](web/) · [tests/](tests/) · [bench/](bench/) | The compiler, the core library, the file that runs modules in a browser, the tests and the benchmarks |
 | [notes/agent-brief.md](notes/agent-brief.md) | Current state of the research for AI agents |
 | [runs/](runs/) | One log per agent iteration |
 

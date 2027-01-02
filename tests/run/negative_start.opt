@@ -1,0 +1,22 @@
+//! out: 6 6 21 9 1
+// `i + c` as an index where i alone is negative. The constant may become an offset of the instruction only if the
+// rest of the address cannot fall below 0, also for the first array in memory.
+fn back(n: i64{0..5000}, a: &mut [i32; n], from: i64{-4000..0}) requires from + n >= 0, 0 <= from + 4000, n >= 4000 {
+    for i in from..0 { a[i + 4000] = a[i + 4000] +% 6; }
+}
+fn near(n: i64{200..201}, a: &mut [i32; n], from: i64{-200..0}) {
+    for i in from..0 { if a[i + 200] == 0 { a[i + 200] = 6; } }
+}
+fn main() -> i32 effects io, alloc {
+    region { let a = alloc [i32; 200]; near(_, &mut a, -200); print_i64(i64(a[0])); print(_, " "); }
+    region {
+        let a = alloc [i32; 4500]; let knob = alloc [i64{0..2}; 2]; knob[1] = 1;
+        back(_, &mut a, -4000); print_i64(i64(a[0])); print(_, " ");
+        // The index comes from memory that changes between its two uses.
+        let j = knob[0] + 1;
+        a[j] = 20; knob[0] = 1; a[j] = a[j] +% 1;
+        print_i64(i64(a[1])); print(_, " ");
+        a[2] = 9; print_i64(i64(a[knob[0] + 1])); print(_, " "); print_i64(j); newline();
+    }
+    return 0;
+}

@@ -1,0 +1,13 @@
+//! out: 9 0 9
+// An array bigger than the first page, then the same memory again, which must be zero.
+fn fill(n: i64{1..1000000}, a: &mut [i32; n]) -> i32 { for i in 0..n { a[i] = 9; } return a[n - 1]; }
+fn main() -> i32 effects io, alloc {
+    region { let a = alloc [i32; 700000]; print_i64(i64(fill(_, &mut a))); print(_, " "); }
+    region {
+        let a = alloc [i32; 900000]; var most: i32 = 0;
+        for i in 0..900000 { most = max(most, a[i]); }
+        print_i64(i64(most)); print(_, " "); print_i64(i64(fill(_, &mut a)));
+    }
+    newline();
+    return 0;
+}
