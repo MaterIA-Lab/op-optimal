@@ -8,6 +8,8 @@ You have not seen this language in training. Read this page before writing a `.o
 optimal check FILE.opt --json   # types and proofs only; what was proved, what is checked at run time
 optimal run   FILE.opt          # compile to a temporary executable and run it
 optimal build FILE.opt -o OUT   # write the executable
+optimal build FILE.opt --target=wasm32 -o OUT.wasm   # the same program for a browser or any WASI host
+node web/run.mjs OUT.wasm       # run it in Node
 ```
 
 Work in this loop: write, `check --json`, read `errors[].message` and `notes`, fix, repeat. Only then run.
@@ -37,8 +39,38 @@ fn main() -> i32 effects io, alloc {
 - Arrays are created with `alloc`, inside a `region`, and start at zero. They cannot be returned: the caller allocates and passes `&mut`.
 - `if c { } else if d { } else { }`, `while c { }`, `break` and `continue` work as in Rust, without parentheses.
 - A string such as `"abc"` is only an argument: it passes as `&[u8; n]`, with `_` for `n`.
+- `sys_read(fd, &mut buf, from, count)` and `sys_write(fd, &buf, from, count)` work on `[u8]` and give the number of bytes, 0 at the end of the input, or a negative number.
 - `print_i64`, `print_u64` and `print_f64` need `effects io, alloc` (the last one also `trap`); `print` and `newline` only `io`.
 - `_` as an argument means "the length of the array I am passing".
+
+### The same program in a browser
+
+Nothing in the source changes. The page reads the module and runs it with [`web/optimal.mjs`](../web/optimal.mjs), a file without dependencies. What the program reads from file 0 is `input`; what it writes to file 1 is `output`. Bytes are bytes: an image can go in and out this way.
+
+```js
+import { run } from "./optimal.mjs";
+const module = await WebAssembly.compileStreaming(fetch("program.wasm"));
+const { code, output, error } = run(module, { input: bytes });   // code 101: a check failed, and `error` says which
+```
+
+`run` returns when the program ends, so long work belongs in a Web Worker. Put hot loops in functions of their own, not directly in `main`: an engine first compiles each function quickly and badly, and cannot replace one that is running. This program reads bytes, changes them and writes them, in a browser as in Linux:
+
+```opt
+//! out: ok
+fn invert(n: i64, a: &mut [u8; n]) { for i in 0..n { a[i] = 255 - a[i]; } }
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [u8; 65536];
+        var n: i64{..65537} = 1;
+        while n > 0 {
+            n = sys_read(0, &mut a, 0, 65536);
+            if n > 0 { invert(_, &mut a); let w = sys_write(1, &a, 0, n); if w < n { return 1; } }
+        }
+        print(_, "ok"); newline();
+    }
+    return 0;
+}
+```
 
 ## Coming from C or Rust
 

@@ -37,3 +37,7 @@ results:
     value: 1.069x
     baseline: fastest of gcc 13.3 -O3, clang 18.1 -O3, rustc 1.100 opt-level 3, all x86-64-v3
     link: runs/2027-01-01-reductions/README.md
+  - metric: the same six programs as WebAssembly in Node 22, against clang 18.1 only, on one shared host (cloud-xeon-2.3-2c); 1.09x without the image blur, 0.96x at worst
+    value: 1.41x
+    baseline: clang 18.1 --target=wasm32 -O3 -msimd128, the faster of 32-bit and 64-bit indices
+    link: runs/2027-01-02-webassembly/README.md

@@ -49,7 +49,7 @@ after a loop hangs from a block of the loop and ends up inside it.
 
 The module imports at most `fd_write`, `fd_read`, `clock_time_get` and `proc_exit`, and only those it uses. It
 runs unchanged in Node and wasmtime. In a browser someone must provide them: [`web/optimal.mjs`](../../web/optimal.mjs),
-about 60 lines. Imports of our own would need the same file, and no other host would run the module.
+about 50 lines. Imports of our own would need the same file, and no other host would run the module.
 
 ### Integers: 32 bits where they are enough
 
@@ -79,9 +79,9 @@ is inside its array, so the address without the constant is at least 0. The matr
 The engine checks the types of the module and the bounds of its memory as a whole, so a bug here can give a
 wrong result but not harm the host. Nothing checks that the module computes what the SSA says. Tests that attack
 this: every program of `tests/fuzz.py` has a third build that runs in Node, all tests and the guide's programs
-run as WebAssembly with two settings and two hosts, and `tests/mutants.py` has faults named `wasm:`.
+run as WebAssembly with two settings and two hosts, and `tests/mutants.py` has 25 faults named `wasm:`, all caught.
 
-The fuzzer found one bug in the first version: shifts by more than the width of a lane, which x86 turns into
+The fuzzer found one bug in the first version (25 of 1,500 programs failed): shifts by more than the width of a lane, which x86 turns into
 zeros and WebAssembly takes modulo the width.
 
 ## Differences from x86-64 that a program can see
@@ -89,3 +89,4 @@ zeros and WebAssembly takes modulo the width.
 - Memory: under 4 GiB in total instead of 64 GiB. More is the same trap, `out of memory`.
 - The bits of a NaN (`bits(x)` when `x` is a NaN) depend on the processor and the engine.
 - The numbers of system errors: always negative, but those of WASI.
+- `wasmtime` refuses exit codes of 126 and more. Node and our host accept 0 to 255. A trap is 101 everywhere.
