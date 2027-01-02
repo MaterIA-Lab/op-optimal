@@ -1002,11 +1002,12 @@ def one(seed):
         # Third build: WebAssembly, in Node, with one of the two ways to treat branches, and loops of `main` that
         # hand back as in a normal build, after every few turns (which the short loops here need), or rarely.
         builds = [[], [f"--stress-alloc={seed + 1}", "--all-branches"]] + ([["--target=wasm32", *["--all-branches"] * (seed % 2), *[[], ["--hand-back=1"], ["--hand-back=3"], ["--hand-back=20"]][seed // 2 % 4]]] if WASM else [])
-        for extra in builds:
-            how = " ".join(["", *extra]); run = [*NODE, f[:-4]] if "--target=wasm32" in extra else [f[:-4]]
+        for k, extra in enumerate(builds):
+            # Each build has a file of its own: Linux can refuse to write over a program that has just ended.
+            exe = f"{f[:-4]}{k}"; how = " ".join(["", *extra]); run = [*NODE, exe] if "--target=wasm32" in extra else [exe]
             running = False
             try:
-                c = subprocess.run([OPT, "build", f, "-o", f[:-4], *extra], capture_output=True, text=True, timeout=60)
+                c = subprocess.run([OPT, "build", f, "-o", exe, *extra], capture_output=True, text=True, timeout=60)
                 if c.returncode: return seed, f"compiler{how}: " + c.stderr[:600], rc
                 running = True; got = subprocess.run(run, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=(1.5 if len(run) > 1 else .7) if rc == "hangs" else 10)
             except subprocess.TimeoutExpired as x:

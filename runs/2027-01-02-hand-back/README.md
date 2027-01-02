@@ -78,7 +78,8 @@ Six of the programs in C, also directly in `main` ([source](../../bench/once.c))
 
 ## Is it right?
 
-- **Fuzzer:** 6,000 programs on the final version and 1,500 on an early one, no mismatch. Three of four WebAssembly builds hand back after every 1, 2, 4, ... turns. Before the change, 6,000 with the old compiler, also none.
+- **Fuzzer:** 11,000 programs on the final version and 1,500 on an early one, no mismatch. Three of four WebAssembly builds hand back after every 1, 2, 4, ... turns. Before the change, 6,000 with the old compiler, also none.
+- **The automatic checks failed twice** with 5 programs in 6,000, all "Text file busy": the fuzzer wrote a new build over the program it had just run. No result was different. Each build now has a file of its own, and the 5 programs pass.
 - **False statements:** 0 of 184,832 accepted in two sets (this change does not touch the prover).
 - **Tests:** 101 of 101, each run one built at three paces. The new one, [hand_back.opt](../../tests/run/hand_back.opt), has counters that go up and down to the ends of their types, values of every type read after a loop, nests that change form, output inside loops and recursion. Most of its expected results were worked out with a separate Python program, not only with our compiler.
 - **Faults:** 10 in `handback.rs`, all caught; one of them only after writing a test.
