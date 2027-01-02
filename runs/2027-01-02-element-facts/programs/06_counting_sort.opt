@@ -1,0 +1,41 @@
+//! out: 0 1 1 2 3 rejected
+// Stable counting sort of keys in 0..k. Returns false if a key is outside.
+fn counting_sort(n: i64, keys: &[i32; n], k: i64, pos: &mut [i64; k], out: &mut [i32; n]) -> bool {
+    for b in 0..k { pos[b] = 0; }
+    for i in 0..n {
+        let key = i64(keys[i]);
+        if key < 0 || key >= k { return false; }
+        pos[key] = pos[key] +% 1;
+    }
+    // From counts to the first position of each key.
+    var total: i64 = 0;
+    for b in 0..k {
+        let c = pos[b];
+        pos[b] = total;
+        total = total +% c;
+    }
+    for i in 0..n {
+        let key = i64(keys[i]);
+        if key < 0 || key >= k { return false; }
+        let at = pos[key];
+        if at < 0 || at >= n { return false; }
+        out[at] = keys[i];
+        pos[key] = at + 1;
+    }
+    return true;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let keys = alloc [i32; 5];
+        let pos = alloc [i64; 4];
+        let sorted = alloc [i32; 5];
+        keys[0] = 3; keys[1] = 1; keys[2] = 2; keys[3] = 1; keys[4] = 0;
+        if counting_sort(_, &keys, _, &mut pos, &mut sorted) {
+            for i in 0..5 { print_i64(i64(sorted[i])); print(_, " "); }
+        }
+        keys[2] = 4;
+        if counting_sort(_, &keys, _, &mut pos, &mut sorted) { print(_, "sorted"); } else { print(_, "rejected"); }
+        newline();
+    }
+    return 0;
+}

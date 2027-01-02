@@ -1,0 +1,56 @@
+//! out: 4 0 2 1 3
+// Kahn's algorithm on a graph in CSR form. `order` is also the queue.
+// Returns how many nodes were ordered (fewer than n if there is a cycle), or -1 if the graph is invalid.
+fn topological_sort(
+    n: i64{0..1000000}, offsets: &[i64; n + 1],
+    m: i64, targets: &[i32; m],
+    degree: &mut [i64; n], order: &mut [i64{0..n}; n]
+) -> i64 {
+    for i in 0..n { degree[i] = 0; }
+    for e in 0..m {
+        let v = i64(targets[e]);
+        if v < 0 || v >= n { return -1; }
+        degree[v] = degree[v] +% 1;
+    }
+    var tail: i64 = 0;
+    for i in 0..n invariant 0 <= tail && tail <= i {
+        if degree[i] == 0 { order[tail] = i; tail = tail + 1; }
+    }
+    var head: i64 = 0;
+    while head < tail invariant 0 <= head && 0 <= tail && tail <= n {
+        let u = order[head];
+        head = head + 1;
+        let lo = offsets[u];
+        let hi = offsets[u + 1];
+        if lo < 0 || hi > m { return -1; }
+        for e in lo..hi invariant 0 <= tail && tail <= n {
+            let v = i64(targets[e]);
+            if v < 0 || v >= n { return -1; }
+            degree[v] = degree[v] -% 1;
+            if degree[v] == 0 {
+                if tail >= n { return -1; }
+                order[tail] = v;
+                tail = tail + 1;
+            }
+        }
+    }
+    return tail;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let offsets = alloc [i64; 6];
+        let targets = alloc [i32; 4];
+        let degree = alloc [i64; 5];
+        let order = alloc [i64{0..5}; 5];
+        offsets[0] = 0; offsets[1] = 1; offsets[2] = 2; offsets[3] = 3; offsets[4] = 3; offsets[5] = 4;
+        targets[0] = 2; targets[1] = 3; targets[2] = 1; targets[3] = 0;
+        if topological_sort(5, &offsets, _, &targets, &mut degree, &mut order) == 5 {
+            print_i64(order[0]);
+            for i in 1..5 { print(_, " "); print_i64(order[i]); }
+        } else {
+            print(_, "no order");
+        }
+        newline();
+    }
+    return 0;
+}
