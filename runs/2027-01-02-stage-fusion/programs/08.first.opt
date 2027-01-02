@@ -1,0 +1,89 @@
+// Canny without hysteresis: blur, gradients, non-maximum suppression.
+const W: i64 = 96;
+const H: i64 = 64;
+const N: i64 = W * H;
+
+fn fill(img: &mut [u8; N]) {
+    for y in 0..H {
+        for x in 0..W { img[y * W + x] = u8((x * 7 + y * 13 + x * y) % 256); }
+    }
+}
+
+// 3x3 box blur; the border is copied.
+fn blur(src: &[u8; N], dst: &mut [u8; N]) {
+    for i in 0..N { dst[i] = src[i]; }
+    for y in 1..H - 1 {
+        for x in 1..W - 1 {
+            let p = y * W + x;
+            let above = i32(src[p - W - 1]) + i32(src[p - W]) + i32(src[p - W + 1]);
+            let here = i32(src[p - 1]) + i32(src[p]) + i32(src[p + 1]);
+            let below = i32(src[p + W - 1]) + i32(src[p + W]) + i32(src[p + W + 1]);
+            dst[p] = u8((above + here + below) / 9);
+        }
+    }
+}
+
+fn gradients(src: &[u8; N], gx: &mut [i32; N], gy: &mut [i32; N], mag: &mut [i32; N]) {
+    for y in 1..H - 1 {
+        for x in 1..W - 1 {
+            let p = y * W + x;
+            let nw = i32(src[p - W - 1]); let n = i32(src[p - W]); let ne = i32(src[p - W + 1]);
+            let w = i32(src[p - 1]); let e = i32(src[p + 1]);
+            let sw = i32(src[p + W - 1]); let s = i32(src[p + W]); let se = i32(src[p + W + 1]);
+            let dx = (ne + 2 * e + se) - (nw + 2 * w + sw);
+            let dy = (sw + 2 * s + se) - (nw + 2 * n + ne);
+            gx[p] = dx;
+            gy[p] = dy;
+            mag[p] = max(dx, -dx) + max(dy, -dy);
+        }
+    }
+}
+
+// Keep a pixel only if it is the largest along its gradient direction.
+fn suppress(gx: &[i32; N], gy: &[i32; N], mag: &[i32; N], dst: &mut [u8; N]) {
+    for y in 1..H - 1 {
+        for x in 1..W - 1 {
+            let p = y * W + x;
+            let dx = gx[p];
+            let dy = gy[p];
+            let ax = max(dx, 0 -% dx);
+            let ay = max(dy, 0 -% dy);
+            // The neighbour along the gradient: horizontal, vertical or diagonal.
+            var step: i64{1..W + 2} = 1;
+            if ay > ax *% 2 {
+                step = W;
+            } else if ax > ay *% 2 {
+                step = 1;
+            } else if (dx > 0) == (dy > 0) {
+                step = W + 1;
+            } else {
+                step = W - 1;
+            }
+            let m = mag[p];
+            if m > mag[p - step] && m >= mag[p + step] { dst[p] = u8(max(min(m, 255), 0)); }
+        }
+    }
+}
+
+fn checksum(n: i64, a: &[u8; n]) -> i64 {
+    var s: i64 = 17;
+    for i in 0..n { s = s *% 31 +% i64(a[i]); }
+    return s;
+}
+
+fn main() -> i32 effects io, alloc {
+    region {
+        let img = alloc [u8; N];
+        let smooth = alloc [u8; N];
+        let gx = alloc [i32; N];
+        let gy = alloc [i32; N];
+        let mag = alloc [i32; N];
+        let edges = alloc [u8; N];
+        fill(&mut img);
+        blur(&img, &mut smooth);
+        gradients(&smooth, &mut gx, &mut gy, &mut mag);
+        suppress(&gx, &gy, &mag, &mut edges);
+        print_i64(checksum(_, &edges)); newline();
+    }
+    return 0;
+}

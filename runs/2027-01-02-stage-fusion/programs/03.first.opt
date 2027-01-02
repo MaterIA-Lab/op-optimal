@@ -1,0 +1,51 @@
+// Unsharp mask: out = img + (img - blurred) * 3 / 2, clamped to 0..255.
+const W: i64 = 96;
+const H: i64 = 64;
+const N: i64 = W * H;
+
+fn fill(img: &mut [u8; N]) {
+    for y in 0..H {
+        for x in 0..W { img[y * W + x] = u8((x * 7 + y * 13 + x * y) % 256); }
+    }
+}
+
+// 3x3 box blur; the border is copied.
+fn blur(src: &[u8; N], dst: &mut [u8; N]) {
+    for i in 0..N { dst[i] = src[i]; }
+    for y in 1..H - 1 {
+        for x in 1..W - 1 {
+            let p = y * W + x;
+            let above = i32(src[p - W - 1]) + i32(src[p - W]) + i32(src[p - W + 1]);
+            let here = i32(src[p - 1]) + i32(src[p]) + i32(src[p + 1]);
+            let below = i32(src[p + W - 1]) + i32(src[p + W]) + i32(src[p + W + 1]);
+            dst[p] = u8((above + here + below) / 9);
+        }
+    }
+}
+
+fn sharpen(img: &[u8; N], blurred: &[u8; N], dst: &mut [u8; N]) {
+    for i in 0..N {
+        let v = i32(img[i]);
+        let detail = v - i32(blurred[i]);
+        dst[i] = u8(min(max(v + ((detail * 3) >> 1), 0), 255));
+    }
+}
+
+fn checksum(n: i64, a: &[u8; n]) -> i64 {
+    var s: i64 = 17;
+    for i in 0..n { s = s *% 31 +% i64(a[i]); }
+    return s;
+}
+
+fn main() -> i32 effects io, alloc {
+    region {
+        let img = alloc [u8; N];
+        let blurred = alloc [u8; N];
+        let out = alloc [u8; N];
+        fill(&mut img);
+        blur(&img, &mut blurred);
+        sharpen(&img, &blurred, &mut out);
+        print_i64(checksum(_, &out)); newline();
+    }
+    return 0;
+}

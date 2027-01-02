@@ -1,0 +1,49 @@
+//! out: 2 1 0 | 9 0 0 | 32 29 | 271 | 0 7
+//! fuse: each row is cleared first
+// Each part is wrong if one condition of fusion is forgotten.
+fn work(w: i64{8..100}, h: i64{8..100}, src: &[i32; h * w], out: &mut [i64; 16]) effects alloc {
+    region {
+        // The first stage writes whole rows, but not rows 0 to 3; the second writes some places of any row.
+        let a = alloc [i32; h * w]; let b = alloc [i32; h * w];
+        for y in 4..h { for x in 0..w { a[y * w + x] = 1; } }
+        for y in 0..h { for x in 0..w { if (y + x) % 3 == 0 { a[y * w + x] = 2; } } }
+        for y in 0..h { for x in 0..w { b[y * w + x] = a[y * w + x]; } }
+        out[0] = i64(b[3]); out[1] = i64(b[4 * w]); out[2] = i64(b[2 * w]);
+        // Each row writes fewer places than the one before.
+        let c = alloc [i32; h * w]; let d = alloc [i32; h * w];
+        for y in 0..h { for x in 0..w - y { c[y * w + x] = 9; } }
+        for y in 0..h { for x in 0..w { d[y * w + x] = c[y * w + x]; } }
+        out[3] = i64(d[w - 1]); out[4] = i64(d[2 * w - 1]); out[5] = i64(d[4 * w - 2]);
+        // The row that is read changes while the loop runs. It begins as 0.
+        let e = alloc [i32; h * w]; let f = alloc [i32; h * w];
+        var row: i64{0..h} = 0;
+        for y in 0..h { for x in 0..w { e[y * w + x] = i32(y) + 3; } }
+        for y in 0..h { for x in 0..w { f[y * w + x] = e[row * w + x] * 1; } row = h - 1; }
+        out[6] = i64(f[w]); out[7] = i64(f[h * w - 1]) -% i64(f[0]);
+        // A definition between two loops that needs the sum of the first.
+        let g = alloc [i32; h * w]; let k = alloc [i32; h * w];
+        var n: i32 = 0;
+        for y in 0..h { for x in 0..w { g[y * w + x] = 1; n = n +% 1; } }
+        let all = n;
+        for y in 0..h { for x in 0..w { k[y * w + x] = g[y * w + x] +% all; } }
+        out[8] = i64(k[0]);
+        // Over nearly all elements.
+        let p = alloc [i32; h * w]; let q = alloc [i32; h * w];
+        for y in 0..h { for x in 0..w { p[y * w + x] = 7; } }
+        for i in 5..h * w { q[i] = p[i]; }
+        out[9] = i64(q[4]); out[10] = i64(q[5]);
+    }
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let w: i64 = 9; let h: i64 = 30;
+        let src = alloc [i32; h * w]; let out = alloc [i64; 16];
+        work(w, h, &src, &mut out);
+        for i in 0..11 {
+            if i == 3 || i == 6 || i == 8 || i == 9 { print(_, "| "); }
+            print_i64(out[i]); if i < 10 { print(_, " "); }
+        }
+        newline();
+    }
+    return 0;
+}

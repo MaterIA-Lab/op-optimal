@@ -1,0 +1,5 @@
+//! error: E-CONST
+//! says: is not an integer constant defined before it
+const Z: i64 = Y + 1;
+const Y: i64 = 1;
+fn main() -> i32 { return 0; }

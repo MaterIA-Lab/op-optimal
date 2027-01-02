@@ -70,7 +70,10 @@
         {
           "text": "The compiler fuses stages and reuses buffers by itself, and prints why each step is valid",
           "text_es": "El compilador une etapas y reutiliza memoria por sí solo, y explica por qué cada paso es válido",
-          "met": false
+          "met": true,
+          "runs": [
+            "2027-01-02-stage-fusion"
+          ]
         },
         {
           "text": "Compared with Halide",
@@ -757,6 +760,41 @@
       "how_es": "El navegador traduce primero cada función deprisa y mal, y solo puede pasar a su traducción buena cuando la función se llama otra vez. Un bucle que se ejecuta una vez se convierte ahora en una función que da un número limitado de vueltas, apunta por dónde iba y vuelve. El programa la llama de nuevo con el doble de vueltas, hasta terminar. En cada vuelta a casa el navegador puede colocar su traducción buena. Como el número se duplica, un bucle de un millón de vueltas necesita unas diez pausas, que no cuestan casi nada.",
       "compared_with_es": "Los mismos programas sin el cambio, y los mismos programas ejecutados solo con la traducción buena desde el principio, algo que una página web no puede pedir. Seis de ellos también en C, traducidos por clang con toda la optimización. Todo en Node 22, que usa el motor de Chrome.",
       "faster_where_es": "Más rápido en los 16 programas, desde 1,19× en una simulación de calor hasta 4,0× en un cálculo de tipo hash; en el navegador Chromium, 1,97× de media y 1,09× en el peor caso. Frente al C de clang escrito de la misma forma, entre 1,06× y 4,1× en seis programas, porque clang deja el problema en manos del programador. Con la traducción buena desde el principio, clang va por delante en cuatro de los seis. Las funciones que se llaman muchas veces no cambian. Los 16 programas los escribimos nosotros, y todo se midió en una sola máquina compartida."
+    },
+    {
+      "id": "2027-01-02-stage-fusion",
+      "path": "runs/2027-01-02-stage-fusion/",
+      "title": "Image steps joined by the compiler, with the proof of why",
+      "date": "2027-01-02 16:15",
+      "verdict": "promising",
+      "milestone": 2,
+      "summary": "Programs that treat an image in several steps are clearest with one loop per step and a whole image between them, but that wastes memory and time. The compiler now joins the steps into one loop that does a few rows of each, and keeps only those rows. It proves that the new order is right with the same checker that proves programs safe. 12 programs by an AI that had only read our guide run 1.21 times as fast on average at 1920×1080 and need 2.7 times less memory; the best one is 2.6 times as fast, and five gain 5% or less.",
+      "model": "claude-opus-5-6 (configured id; the serving model may differ)",
+      "agent": "claude",
+      "host": "cloud-xeon-2.3-2c",
+      "result": "12 programs by another agent 1.21× [1.16, 1.24] as fast at 1920×1080 (0.98× to 2.57×) with 2.67 times less peak memory; 11 of 12 have loops joined across their steps; blur and sharpen 1.39× [1.37, 1.48], the same as joined by hand; 9,000 random programs with no mismatch on the two last versions",
+      "baseline": "the same compiler with --no-fuse",
+      "closes": [
+        "stage fusion",
+        "structured loop level above SSA"
+      ],
+      "opens": [
+        "stages with another number of rows",
+        "comparison with Halide"
+      ],
+      "cost": "not captured",
+      "speedup": [
+        1.21,
+        1.21
+      ],
+      "how": "Each step of an image program reads a few rows of the step before. So the second step can begin as soon as those rows exist, and a row can be forgotten once nobody needs it. The compiler looks for the smallest delay between two steps, and to be sure that it is enough it writes the statement \"no pixel is touched in the wrong order\" into a copy of the program and asks its own proof checker. The joined program is then checked from the beginning like any other. A new command prints it, with the reasons.",
+      "compared_with": "The same programs built without the change, 15 interleaved rounds on one core. For one pipeline of blur and sharpen also the version joined by hand, and the same in C with gcc and clang, in both forms. Halide, the specialised language for this, was not measured yet.",
+      "faster_where": "At 1920×1080 from 1.8× to 2.6× on two programs that compute with decimal numbers, 1.1× to 1.2× on five, and no clear difference on the other five. Small images (320×240) gain 1.07× on average. Blur and sharpen takes 0.64 ms, against 0.99 ms for C written the same way and 0.73 ms for C joined by hand. In the browser format the same pipeline gains 1.33×. Programs that change the size of the image between steps are not joined at that point. One shared and noisy machine.",
+      "title_es": "Los pasos de una imagen, unidos por el compilador y con su demostración",
+      "result_es": "12 programas de imagen escritos por otra IA van de media 1,21 veces más rápido a 1920×1080 y usan 2,7 veces menos memoria, en una máquina compartida.",
+      "how_es": "Cada paso de un programa de imagen lee unas pocas filas del paso anterior. Por eso el segundo puede empezar en cuanto existen esas filas, y una fila se puede olvidar cuando ya nadie la necesita. El compilador busca el menor retraso entre dos pasos y, para estar seguro de que basta, escribe la afirmación \"ningún píxel se toca en el orden equivocado\" en una copia del programa y se la pregunta a su propio comprobador de demostraciones. Después, el programa unido se comprueba desde el principio como cualquier otro. Una orden nueva lo muestra, con los motivos.",
+      "compared_with_es": "Los mismos programas sin el cambio, en 15 rondas alternas y un solo núcleo. Para una cadena de desenfoque y enfoque, también la versión unida a mano, y la misma en C con gcc y clang, en las dos formas. Halide, el lenguaje especializado en esto, aún no se ha medido.",
+      "faster_where_es": "A 1920×1080, entre 1,8× y 2,6× en dos programas que calculan con decimales, entre 1,1× y 1,2× en cinco, y sin diferencia clara en los otros cinco. Las imágenes pequeñas (320×240) ganan 1,07× de media. El desenfoque con enfoque tarda 0,64 ms, frente a 0,99 ms del C escrito igual y 0,73 ms del C unido a mano. En el formato del navegador, esa cadena gana 1,33×. Los programas que cambian el tamaño de la imagen entre dos pasos no se unen en ese punto. Una sola máquina, compartida y con ruido."
     }
   ]
 }

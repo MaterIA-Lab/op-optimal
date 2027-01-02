@@ -1,0 +1,59 @@
+// Morphological opening: erode, then dilate, 3x3.
+const W: i64 = 96;
+const H: i64 = 64;
+const N: i64 = W * H;
+
+fn fill(img: &mut [u8; N]) {
+    for y in 0..H {
+        for x in 0..W { img[y * W + x] = u8((x * 7 + y * 13 + x * y) % 256); }
+    }
+}
+
+// Smallest value of the 3x3 neighbourhood. The border is copied.
+fn erode(src: &[u8; N], dst: &mut [u8; N]) {
+    for i in 0..N { dst[i] = src[i]; }
+    for y in 1..H - 1 {
+        for x in 1..W - 1 {
+            let p = y * W + x;
+            var v: u8 = src[p];
+            for dy in -1..2 {
+                for dx in -1..2 { v = min(v, src[p + dy * W + dx]); }
+            }
+            dst[p] = v;
+        }
+    }
+}
+
+// Largest value of the 3x3 neighbourhood. The border is copied.
+fn dilate(src: &[u8; N], dst: &mut [u8; N]) {
+    for i in 0..N { dst[i] = src[i]; }
+    for y in 1..H - 1 {
+        for x in 1..W - 1 {
+            let p = y * W + x;
+            var v: u8 = src[p];
+            for dy in -1..2 {
+                for dx in -1..2 { v = max(v, src[p + dy * W + dx]); }
+            }
+            dst[p] = v;
+        }
+    }
+}
+
+fn checksum(n: i64, a: &[u8; n]) -> i64 {
+    var s: i64 = 17;
+    for i in 0..n { s = s *% 31 +% i64(a[i]); }
+    return s;
+}
+
+fn main() -> i32 effects io, alloc {
+    region {
+        let img = alloc [u8; N];
+        let eroded = alloc [u8; N];
+        let opened = alloc [u8; N];
+        fill(&mut img);
+        erode(&img, &mut eroded);
+        dilate(&eroded, &mut opened);
+        print_i64(checksum(_, &opened)); newline();
+    }
+    return 0;
+}

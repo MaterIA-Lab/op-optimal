@@ -1,0 +1,4 @@
+//! error: E-CONST
+//! says: is 256, which does not fit u8
+const Z: u8 = 16 * 16;
+fn main() -> i32 { return 0; }

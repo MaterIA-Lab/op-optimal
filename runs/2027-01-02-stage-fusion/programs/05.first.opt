@@ -1,0 +1,76 @@
+// Harris corner response: gradients, products, 3x3 box sums, det - k * trace^2.
+const W: i64 = 96;
+const H: i64 = 64;
+const N: i64 = W * H;
+
+fn fill(img: &mut [f32; N]) {
+    for y in 0..H {
+        for x in 0..W { img[y * W + x] = f32((x * 7 + y * 13 + x * y) % 256) / 255.0; }
+    }
+}
+
+fn gradients(img: &[f32; N], gx: &mut [f32; N], gy: &mut [f32; N]) {
+    for y in 1..H - 1 {
+        for x in 1..W - 1 {
+            let p = y * W + x;
+            gx[p] = (img[p + 1] - img[p - 1]) * 0.5;
+            gy[p] = (img[p + W] - img[p - W]) * 0.5;
+        }
+    }
+}
+
+fn multiply(a: &[f32; N], b: &[f32; N], dst: &mut [f32; N]) {
+    for i in 0..N { dst[i] = a[i] * b[i]; }
+}
+
+fn box_sum(src: &[f32; N], dst: &mut [f32; N]) {
+    for y in 1..H - 1 {
+        for x in 1..W - 1 {
+            let p = y * W + x;
+            let above = src[p - W - 1] + src[p - W] + src[p - W + 1];
+            let here = src[p - 1] + src[p] + src[p + 1];
+            let below = src[p + W - 1] + src[p + W] + src[p + W + 1];
+            dst[p] = above + here + below;
+        }
+    }
+}
+
+fn response(sxx: &[f32; N], syy: &[f32; N], sxy: &[f32; N], dst: &mut [f32; N]) {
+    for i in 0..N {
+        let det = sxx[i] * syy[i] - sxy[i] * sxy[i];
+        let trace = sxx[i] + syy[i];
+        dst[i] = det - 0.04 * trace * trace;
+    }
+}
+
+fn checksum(n: i64, a: &[f32; n]) -> i64 {
+    var s: i64 = 17;
+    for i in 0..n { s = s *% 31 +% i64(bits(a[i])); }
+    return s;
+}
+
+fn main() -> i32 effects io, alloc {
+    region {
+        let img = alloc [f32; N];
+        let gx = alloc [f32; N];
+        let gy = alloc [f32; N];
+        let xx = alloc [f32; N];
+        let yy = alloc [f32; N];
+        let xy = alloc [f32; N];
+        let sxx = alloc [f32; N];
+        let syy = alloc [f32; N];
+        let sxy = alloc [f32; N];
+        let out = alloc [f32; N];
+        fill(&mut img);
+        gradients(&img, &mut gx, &mut gy);
+        multiply(&gx, &gx, &mut xx);
+        multiply(&gy, &gy, &mut yy);
+        multiply(&gx, &gy, &mut xy);
+        box_sum(&xx, &mut sxx);
+        box_sum(&yy, &mut syy);
+        box_sum(&xy, &mut sxy);
+        response(&sxx, &syy, &sxy, &mut out);
+        print_i64(checksum(_, &out)); newline();
+    }
+    return 0;
+}

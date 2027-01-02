@@ -41,3 +41,7 @@ results:
     value: 1.41x
     baseline: clang 18.1 --target=wasm32 -O3 -msimd128, the faster of 32-bit and 64-bit indices
     link: runs/2027-01-02-webassembly/README.md
+  - metric: 12 image and matrix programs by an agent that had only read the guide, at 1920x1080, with the steps joined by the compiler, on one shared host (cloud-xeon-2.3-2c); 0.98x to 2.57x each, peak memory 2.67 times less
+    value: 1.21x
+    baseline: the same compiler without joining (--no-fuse)
+    link: runs/2027-01-02-stage-fusion/README.md

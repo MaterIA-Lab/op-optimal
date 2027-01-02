@@ -19,6 +19,8 @@ fn main() -> i32 effects io, alloc {
 }
 ```
 
+A constant is a number, a `bool`, or `+`, `-`, `*`, `/` and `%` of integers and of integer constants defined before it. The value is exact and must fit the type (`E-CONST`).
+
 There are no implicit conversions, no shadowing, no global mutable state, no undefined behaviour in accepted programs (see "Trust" for what that claim rests on), and no `unsafe`.
 
 ## Types
@@ -55,7 +57,7 @@ Comparisons do not chain.
 
 On floats `min(a, b)` and `max(a, b)` give `b` if either is a NaN or both are zeros; otherwise the smaller or the larger. They are therefore not commutative.
 
-Built in: `sqrt`, `min`, `max`, `select(c, a, b)`, `bits`, `from_bits`, `clock_ns`, `sys_read(fd, &mut buf, from, count)`, `sys_write(fd, &buf, from, count)`.
+Built in: `sqrt`, `min`, `max`, `select(c, a, b)`, `bits` (`f64` to `u64`), `from_bits` (`u64` to `f64`), `clock_ns`, `sys_read(fd, &mut buf, from, count)`, `sys_write(fd, &buf, from, count)`.
 
 ## Proof obligations
 
@@ -95,7 +97,7 @@ An array passed as `&mut` cannot be passed a second time in the same call (`E-AL
 
 ## Traps
 
-A failed check prints `trap: <what> failed at <file>:<line>:<column>` to standard error and exits with code 101. A check may run earlier than written, for example before the loop that contains it, but never before an input or output operation that precedes it, nor before a loop that precedes it and might not end.
+A failed check prints `trap: <what> failed at <file>:<line>:<column>` to standard error and exits with code 101. A check may run earlier than written, for example before the loop that contains it, but never before an input or output operation that precedes it, nor before a loop that precedes it and might not end. If more than one check would fail, which one is reported may depend on that.
 
 A loop is not required to end.
 
@@ -109,7 +111,7 @@ The notes of `E-PROOF` give the inequality needed, the case in which it fails (f
 
 ## Compiler
 
-`parse → sema (types, obligations, SSA) → opt (inline, value numbering, loop-invariant motion, flatten branches, vectorise, keep carried values, reorder chains) → x64 (registers, check of the registers, encoding) → elf`. It writes machine code and the ELF file itself: no LLVM, C compiler, assembler, linker or libc. Stage 0 is written in Rust with no dependencies.
+`parse → sema (types, obligations, SSA) → fuse (joins loops over rows, then sema again) → opt (inline, value numbering, loop-invariant motion, flatten branches, vectorise, keep carried values, reorder chains) → x64 (registers, check of the registers, encoding) → elf`. It writes machine code and the ELF file itself: no LLVM, C compiler, assembler, linker or libc. Stage 0 is written in Rust with no dependencies.
 
 There are two targets. Both start from the same optimised SSA, so they run the same loops in the same order, and a program prints the same on both, but for the differences below.
 
@@ -119,6 +121,12 @@ There are two targets. Both start from the same optimised SSA, so they run the s
 For WebAssembly, loops in `main` and in functions that are called at most 4 times become functions of their own, which hand back their state after 1, 2, 4, ... turns and are called again ([why and how](notes/design/hand-back.md)). An engine can only change to its better code between two calls. This changes speed and size, never a value.
 
 What differs in WebAssembly: all memory together stays under 4 GiB (64 GiB on x86-64); beyond that the program stops with the same `out of memory` trap. A failed system call gives a negative number on both, but not the same one. The bits of a NaN depend on the processor and the engine. An engine may refuse to run a program, or stop it, for limits of its own, such as the size of its stack.
+
+Loops over rows that follow each other, in one block or in functions called there, become one loop if they share an array ([how and when](notes/design/stage-fusion.md)). Each keeps its order, and may run up to 16 turns behind the one that it reads from. A loop over all elements counts as one over rows. An array allocated in that block and used only in the joined loop keeps the last 1, 2, 4, ... rows that are needed. This changes speed and memory, never a value. `optimal fuse` prints the program that results, which is itself a valid program, with each statement that was proved; `--no-fuse` turns it off.
+
+- The stages write only arrays and variables, end by themselves (no `while`), and use indices that are sums of products, with a row that stays near the turn for an array to get smaller.
+- The order is right because of `prove` statements, which the same checker decides in a copy of the function: for every pair of accesses of which one writes, no turn that changes places touches the same element.
+- The joined program is checked again from the beginning, so every index in it is proved like those you write.
 
 The vectoriser computes innermost loops in lanes of 8, 16, 32 or 64 bits, the narrowest in which every result is identical to the one the written types give ([how](notes/design/narrow-lanes.md)). This changes speed, never a value. A small vector body is repeated four times between two tests of the counter ([why](notes/design/unrolling.md)).
 
@@ -138,5 +146,5 @@ What "proved" rests on today, stated plainly:
 
 - The **prover is not trusted**. It searches for a certificate, and `compiler/src/kernel.rs` (82 lines, independent arithmetic) re-checks every one.
 - The **register allocator is not trusted**. `compiler/src/regcheck.rs` (110 lines, no shared logic) follows what every register and stack slot holds on every path, and nothing is written unless each read finds its value. It also checks that no write or call comes between a load and the instruction it was moved into.
-- **Still trusted, not verified:** the translation from source to obligations and facts (`sema.rs`), including the note that an index needs no condition (its proof is checked by the kernel, its use is not), the division of a proof into cases (`cases.rs`, which visits every case; the kernel re-checks each), every optimisation, among them the loops that hand back, instruction encoding, all of the WebAssembly back end (an engine checks its types and that no access leaves the memory of the program, not that the result is right), the register checker itself, and the Rust compiler that builds stage 0. A bug there can break safety. Tests, a differential fuzzer and a fuzzer that asks for proofs of false statements look for such bugs; they do not prove their absence.
+- **Still trusted, not verified:** the translation from source to obligations and facts (`sema.rs`), including the note that an index needs no condition (its proof is checked by the kernel, its use is not), the choice of what to prove before loops are joined and arrays made smaller (`fuse.rs`; the proofs and every index of the result are checked), the division of a proof into cases (`cases.rs`, which visits every case; the kernel re-checks each), every optimisation, among them the loops that hand back, instruction encoding, all of the WebAssembly back end (an engine checks its types and that no access leaves the memory of the program, not that the result is right), the register checker itself, and the Rust compiler that builds stage 0. A bug there can break safety. Tests, a differential fuzzer and a fuzzer that asks for proofs of false statements look for such bugs; they do not prove their absence.
 - Running out of stack is not checked.

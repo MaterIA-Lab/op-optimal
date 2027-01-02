@@ -10,6 +10,7 @@ optimal run   FILE.opt          # compile to a temporary executable and run it
 optimal build FILE.opt -o OUT   # write the executable
 optimal build FILE.opt --target=wasm32 -o OUT.wasm   # the same program for a browser or any WASI host
 node web/run.mjs OUT.wasm       # run it in Node
+optimal fuse  FILE.opt [--json] # which loops over rows were joined, what was proved for it, and why others were not
 ```
 
 Work in this loop: write, `check --json`, read `errors[].message` and `notes`, fix, repeat. Only then run.
@@ -35,6 +36,7 @@ fn main() -> i32 effects io, alloc {
 
 - `i32{0..11}` holds 0 to 10: the upper bound is excluded, as in `for i in 1..n`.
 - No space before `{` in a range type. `i64 {` starts a block.
+- `const N: i64 = W * H;` at the top of the file: a number, `true`, `false`, or `+ - * / %` of integers and constants defined before it.
 - `let` cannot change, `var` can. Names cannot be reused while they are visible.
 - Arrays are created with `alloc`, inside a `region`, and start at zero. They cannot be returned: the caller allocates and passes `&mut`.
 - `if c { } else if d { } else { }`, `while c { }`, `break` and `continue` work as in Rust, without parentheses.
@@ -225,6 +227,11 @@ Two habits help:
 - Much work behind a condition is fine too: 4, 8, 16 or 32 neighbouring elements share one test, and if the condition holds for none of them, all their work is skipped. So keep the condition cheap, put all the expensive work behind it, and let elements that need the work be neighbours if you choose the order. What stays one element at a time is a long row of steps in which each waits for the one before: from about 13 products of `i32`, or 11 products and sums of `f64`.
 - A loop that adds up, counts, or finds the largest or smallest element is vectorised too: `s = s +% i64(a[i])`, `if a[i] > k { n = n +% 1; }`, `m = max(m, a[i])`, also `-%`, `*%`, `&`, `|`, `^`, and several in one loop. Nothing else in the loop may read the variable. Choose its type for the result you need: adding bytes into an `i64` costs no more than into an `i32`.
 - For floats, `+` keeps the written order, so a sum runs one element at a time. `s = s +~ x` lets the compiler choose the order, which is 5 to 20 times as fast from 100 elements on, while the data fits in the caches. The last digits may differ from those of `+`, and may change with the compiler. Use it when that is acceptable. `*~` is the same for products.
+- Write an image or grid program as a row of simple passes, each a function with its loops, with whole arrays between them. Passes that follow each other and share an array become one loop that does a few rows of each, and an array used only between them keeps only those rows. `optimal fuse` shows the result as a program, with the reasons. What helps it:
+  - index as `y * w + x`, with the outer loop over `y`; `let p = y * w + x` and then `src[p - w]` is the same. Neighbour rows by a loop (`for dy in -1..2`) or held at the border (`max(y - 1, 0) * w + x`) are understood;
+  - `alloc` the arrays between the passes next to the calls, and do not use them afterwards;
+  - put nothing that prints, and no `while`, between the passes. A value computed from a whole array, such as its largest element, splits the row in two;
+  - a pass whose output has another number of rows than its input is not joined with it yet.
 - Arrays passed as `&mut` never overlap another argument, so there is nothing to annotate.
 - Keep arrays in the smallest element type that fits. A vector instruction handles 32 bytes, so the compiler computes in 8 or 16 bits when the results are sure to be identical, and you write the arithmetic in `i32` or `u32` as usual. It works out each size from the element types, the constants and the operations; `requires`, range types and conditions do not help here yet.
 - For fixed-point arithmetic write `(x * k) >> 16` with `x` and `k` from 16-bit (or smaller) data or constants: it becomes one instruction on 16 values.
@@ -244,6 +251,37 @@ fn main() -> i32 effects io, alloc {
         print_i64(i64(d[99])); print(_, " ");
         for i in 0..n { d[i] = u8((i32(a[i]) + i32(a[i])) >> 2); }
         print_i64(i64(d[99])); newline();
+    }
+    return 0;
+}
+```
+
+```opt
+//! out: 64 8964
+//! fuse: `soft` keeps 2 rows of 64 instead of h * w
+// Two passes. `soft` is written as a whole image and takes 128 bytes.
+fn smooth(w: i64{3..4096}, h: i64{3..4096}, src: &[u8; h * w], dst: &mut [u8; h * w]) {
+    for y in 0..h { for x in 0..w {
+        let up = i32(src[max(y - 1, 0) * w + x]); let down = i32(src[min(y + 1, h - 1) * w + x]);
+        dst[y * w + x] = u8((up + 2 * i32(src[y * w + x]) + down) >> 2);
+    } }
+}
+fn slope(w: i64{3..4096}, h: i64{3..4096}, src: &[u8; h * w], dst: &mut [u8; h * w]) {
+    for y in 1..h { for x in 0..w {
+        let d = i32(src[y * w + x]) - i32(src[(y - 1) * w + x]);
+        dst[y * w + x] = u8(max(d, -d));
+    } }
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let w: i64 = 64; let h: i64 = 48;
+        let src = alloc [u8; h * w]; let soft = alloc [u8; h * w]; let out = alloc [u8; h * w];
+        for i in 0..h * w { src[i] = u8((i / 64 * 3 + i % 7) % 256); }
+        smooth(w, h, &src, &mut soft);
+        slope(w, h, &soft, &mut out);
+        var sum: i64 = 0;
+        for i in 0..h * w { sum = sum +% i64(out[i]); }
+        print_i64(w); print(_, " "); print_i64(sum); newline();
     }
     return 0;
 }

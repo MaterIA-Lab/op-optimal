@@ -1,0 +1,60 @@
+// Separable 5-tap Gaussian blur (1 4 6 4 1) of a grey image, clamped at the border.
+const W: i64 = 96;
+const H: i64 = 64;
+
+fn fill(w: i64{1..4096}, h: i64{1..4096}, img: &mut [u8; w * h]) {
+    for y in 0..h {
+        for x in 0..w { img[y * w + x] = u8((x * 7 + y * 13 + x * y) % 256); }
+    }
+}
+
+fn blur_rows(w: i64{1..4096}, h: i64{1..4096}, src: &[u8; w * h], dst: &mut [u8; w * h]) {
+    for y in 0..h {
+        let row = y * w;
+        for x in 0..w {
+            let a = i32(src[row + max(x - 2, 0)]);
+            let b = i32(src[row + max(x - 1, 0)]);
+            let c = i32(src[row + x]);
+            let d = i32(src[row + min(x + 1, w - 1)]);
+            let e = i32(src[row + min(x + 2, w - 1)]);
+            dst[row + x] = u8((a + 4 * b + 6 * c + 4 * d + e + 8) >> 4);
+        }
+    }
+}
+
+fn blur_columns(w: i64{1..4096}, h: i64{1..4096}, src: &[u8; w * h], dst: &mut [u8; w * h]) {
+    for y in 0..h {
+        let up2 = max(y - 2, 0) * w;
+        let up1 = max(y - 1, 0) * w;
+        let row = y * w;
+        let down1 = min(y + 1, h - 1) * w;
+        let down2 = min(y + 2, h - 1) * w;
+        for x in 0..w {
+            let a = i32(src[up2 + x]);
+            let b = i32(src[up1 + x]);
+            let c = i32(src[row + x]);
+            let d = i32(src[down1 + x]);
+            let e = i32(src[down2 + x]);
+            dst[row + x] = u8((a + 4 * b + 6 * c + 4 * d + e + 8) >> 4);
+        }
+    }
+}
+
+fn checksum(n: i64, a: &[u8; n]) -> i64 {
+    var s: i64 = 17;
+    for i in 0..n { s = s *% 31 +% i64(a[i]); }
+    return s;
+}
+
+fn main() -> i32 effects io, alloc {
+    region {
+        let img = alloc [u8; W * H];
+        let tmp = alloc [u8; W * H];
+        let out = alloc [u8; W * H];
+        fill(W, H, &mut img);
+        blur_rows(W, H, &img, &mut tmp);
+        blur_columns(W, H, &tmp, &mut out);
+        print_i64(checksum(_, &out)); newline();
+    }
+    return 0;
+}

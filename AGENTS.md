@@ -83,6 +83,7 @@ The prompts, skills, MCP servers and models used here are part of the research a
   python tests/run.py
   python tests/fuzz.py 6000        # optional second argument: first seed; use a new range each session
   python tests/prove_fuzz.py 10000 # asks for proofs of false statements; the same arguments
+  python tests/fuse_fuzz.py 2000   # rows of loops over images, joined and not; the same arguments
   ```
 
 - **A fuzzer mismatch or an accepted unsafe program stops all other work.** `python tests/reduce.py SEED` shrinks one that involves the vectoriser. Add the shrunk program to `tests/`. The same goes for a false statement that `prove_fuzz.py` gets accepted.
