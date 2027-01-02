@@ -70,7 +70,10 @@
         {
           "text": "The compiler fuses stages and reuses buffers by itself, and prints why each step is valid",
           "text_es": "El compilador une etapas y reutiliza memoria por sí solo, y explica por qué cada paso es válido",
-          "met": false
+          "met": true,
+          "runs": [
+            "2027-01-02-stage-fusion"
+          ]
         },
         {
           "text": "Compared with Halide",
