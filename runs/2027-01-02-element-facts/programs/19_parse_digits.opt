@@ -1,0 +1,18 @@
+//! out: 1234 0 -1
+// The number at the start of `text`, up to the first byte that is not a digit; -1 if it is too large.
+fn parse_digits(n: i64, text: &[u8; n]) -> i64 {
+    var value: i64 = 0;
+    for i in 0..n invariant 0 <= value {
+        let c = text[i];
+        if c < 48 || c > 57 { break; }
+        if value >= 100000000000000000 { return -1; }
+        value = value * 10 + (i64(c) - 48);
+    }
+    return value;
+}
+fn main() -> i32 effects io, alloc {
+    print_i64(parse_digits(_, "1234x5")); print(_, " ");
+    print_i64(parse_digits(_, "abc")); print(_, " ");
+    print_i64(parse_digits(_, "99999999999999999999999")); newline();
+    return 0;
+}

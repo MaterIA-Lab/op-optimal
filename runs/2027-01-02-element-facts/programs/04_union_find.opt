@@ -1,0 +1,42 @@
+//! out: 3 yes no rejected
+// Root of `x` with path halving; -1 if `x` or a link is invalid.
+fn find(n: i64, parent: &mut [i64; n], x: i64) -> i64 ensures -1 <= result, result < n {
+    var at: i64 = x;
+    while at >= 0 && at < n {
+        let p = parent[at];
+        if p == at { return at; }
+        if p < 0 || p >= n { return -1; }
+        let g = parent[p];
+        parent[at] = g;
+        at = g;
+    }
+    return -1;
+}
+// Joins two sets; false if either node is invalid.
+fn join(n: i64, parent: &mut [i64; n], a: i64, b: i64) -> bool {
+    let ra = find(_, &mut parent, a);
+    let rb = find(_, &mut parent, b);
+    if ra < 0 || rb < 0 { return false; }
+    parent[ra] = rb;
+    return true;
+}
+fn count_roots(n: i64, parent: &[i64; n]) -> i64 {
+    var roots: i64 = 0;
+    for i in 0..n { if parent[i] == i { roots = roots +% 1; } }
+    return roots;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let parent = alloc [i64; 6];
+        for i in 0..6 { parent[i] = i; }
+        let j1 = join(_, &mut parent, 0, 1);
+        let j2 = join(_, &mut parent, 1, 2);
+        let j3 = join(_, &mut parent, 3, 4);
+        print_i64(count_roots(_, &parent));
+        if find(_, &mut parent, 0) == find(_, &mut parent, 2) { print(_, " yes"); } else { print(_, " no"); }
+        if find(_, &mut parent, 0) == find(_, &mut parent, 4) { print(_, " yes"); } else { print(_, " no"); }
+        if join(_, &mut parent, 0, 6) { print(_, " joined"); } else { print(_, " rejected"); }
+        newline();
+    }
+    return 0;
+}

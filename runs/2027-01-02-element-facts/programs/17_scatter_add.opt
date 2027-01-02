@@ -1,0 +1,20 @@
+//! out: 3 0 7
+// Adds each amount to the cell of its key; a key outside 0..m goes to the nearest cell.
+fn scatter_add(n: i64, keys: &[i32; n], amounts: &[i32; n], m: i64{1..}, cells: &mut [i64; m]) {
+    for i in 0..n {
+        let k = min(max(i64(keys[i]), 0), m - 1);
+        cells[k] = cells[k] +% i64(amounts[i]);
+    }
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let keys = alloc [i32; 4];
+        let amounts = alloc [i32; 4];
+        let cells = alloc [i64; 3];
+        keys[0] = -5; keys[1] = 0; keys[2] = 2; keys[3] = 9;
+        amounts[0] = 1; amounts[1] = 2; amounts[2] = 3; amounts[3] = 4;
+        scatter_add(_, &keys, &amounts, _, &mut cells);
+        print_i64(cells[0]); print(_, " "); print_i64(cells[1]); print(_, " "); print_i64(cells[2]); newline();
+    }
+    return 0;
+}
