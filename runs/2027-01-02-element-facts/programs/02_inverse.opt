@@ -1,0 +1,26 @@
+//! out: 1 3 0 2 invalid
+// Writes the inverse of `p`; false if `p` is not a permutation of 0..n.
+fn inverse(n: i64, p: &[i64; n], inv: &mut [i64; n]) -> bool {
+    for i in 0..n { inv[i] = -1; }
+    for i in 0..n {
+        let v = p[i];
+        if v < 0 || v >= n { return false; }
+        if inv[v] != -1 { return false; }
+        inv[v] = i;
+    }
+    return true;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let p = alloc [i64; 4];
+        let inv = alloc [i64; 4];
+        p[0] = 2; p[1] = 0; p[2] = 3; p[3] = 1;
+        if inverse(_, &p, &mut inv) {
+            for i in 0..4 { print_i64(inv[i]); print(_, " "); }
+        }
+        p[1] = 2;
+        if inverse(_, &p, &mut inv) { print(_, "valid"); } else { print(_, "invalid"); }
+        newline();
+    }
+    return 0;
+}

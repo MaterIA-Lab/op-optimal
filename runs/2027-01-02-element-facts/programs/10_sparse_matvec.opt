@@ -1,0 +1,42 @@
+//! out: 7 6 19
+// y = A x, with A in CSR form. Returns false if an offset or a column is invalid.
+fn spmv(
+    rows: i64{0..1000000}, offsets: &[i64; rows + 1],
+    m: i64, cols: &[i32; m], vals: &[i64; m],
+    width: i64, x: &[i64; width],
+    y: &mut [i64; rows]
+) -> bool {
+    for r in 0..rows {
+        let lo = offsets[r];
+        let hi = offsets[r + 1];
+        if lo < 0 || hi > m { return false; }
+        var sum: i64 = 0;
+        for e in lo..hi {
+            let c = i64(cols[e]);
+            if c < 0 || c >= width { return false; }
+            sum = sum +% vals[e] *% x[c];
+        }
+        y[r] = sum;
+    }
+    return true;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let offsets = alloc [i64; 4];
+        let cols = alloc [i32; 5];
+        let vals = alloc [i64; 5];
+        let x = alloc [i64; 3];
+        let y = alloc [i64; 3];
+        offsets[0] = 0; offsets[1] = 2; offsets[2] = 3; offsets[3] = 5;
+        cols[0] = 0; cols[1] = 2; cols[2] = 1; cols[3] = 0; cols[4] = 2;
+        for i in 0..5 { vals[i] = i + 1; }
+        for i in 0..3 { x[i] = i + 1; }
+        if spmv(3, &offsets, _, &cols, &vals, _, &x, &mut y) {
+            print_i64(y[0]); print(_, " "); print_i64(y[1]); print(_, " "); print_i64(y[2]);
+        } else {
+            print(_, "invalid");
+        }
+        newline();
+    }
+    return 0;
+}

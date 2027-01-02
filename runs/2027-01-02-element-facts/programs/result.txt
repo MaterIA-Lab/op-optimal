@@ -1,0 +1,25 @@
+ok  01_histogram.opt
+ok  02_inverse.opt
+ok  03_linked_list.opt
+ok  04_union_find.opt
+ok  05_bfs.opt
+ok  06_counting_sort.opt
+ok  07_hash_table.opt
+ok  08_interpreter.opt
+ok  09_state_machine.opt
+ok  10_sparse_matvec.opt
+ok  11_topological_sort.opt
+ok  12_partition.opt
+ok  13_binary_heap.opt
+ok  14_run_length.opt
+ok  15_depth.opt
+ok  16_gather.opt
+ok  17_scatter_add.opt
+ok  18_cycle_lengths.opt
+ok  19_parse_digits.opt
+ok  20_map_bytes.opt
+ok  21_merge_intervals.opt
+ok  22_bucket_lists.opt
+ok  23_select_rows.opt
+ok  24_dedup.opt
+24

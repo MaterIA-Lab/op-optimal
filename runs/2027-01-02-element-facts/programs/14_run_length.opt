@@ -1,0 +1,29 @@
+//! out: 6 aaabcc -1
+// Decodes pairs (count, byte). Returns the length written, or -1 if it does not fit
+// or the input ends in the middle of a pair.
+fn decode(n: i64, src: &[u8; n], m: i64, out: &mut [u8; m]) -> i64 {
+    var i: i64 = 0;
+    var at: i64 = 0;
+    while i < n invariant 0 <= i && i <= n && 0 <= at && at <= m {
+        if i + 1 >= n { return -1; }
+        let count = i64(src[i]);
+        let value = src[i + 1];
+        if count > m - at { return -1; }
+        for k in 0..count { out[at + k] = value; }
+        at = at + count;
+        i = i + 2;
+    }
+    return at;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let src = alloc [u8; 6];
+        let text = alloc [u8; 6];
+        src[0] = 3; src[1] = 97; src[2] = 1; src[3] = 98; src[4] = 2; src[5] = 99;
+        print_i64(decode(_, &src, _, &mut text)); print(_, " ");
+        print(_, &text); print(_, " ");
+        src[4] = 3;
+        print_i64(decode(_, &src, _, &mut text)); newline();
+    }
+    return 0;
+}

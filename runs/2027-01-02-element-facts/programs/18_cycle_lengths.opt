@@ -1,0 +1,37 @@
+//! out: 3 3 2 1
+// Writes the length of every cycle of `p` and returns how many there are; -1 if `p` is not a permutation.
+fn cycle_lengths(n: i64, p: &[i32; n], seen: &mut [bool; n], lengths: &mut [i64; n]) -> i64
+    ensures result <= n
+{
+    for i in 0..n { seen[i] = false; }
+    var count: i64 = 0;
+    for i in 0..n invariant 0 <= count && count <= i {
+        if seen[i] { continue; }
+        var at: i64 = i;
+        var steps: i64 = 0;
+        while !seen[at] invariant 0 <= at && at < n {
+            seen[at] = true;
+            steps = steps +% 1;
+            let next = i64(p[at]);
+            if next < 0 || next >= n { return -1; }
+            at = next;
+        }
+        if at != i { return -1; }
+        lengths[count] = steps;
+        count = count + 1;
+    }
+    return count;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let p = alloc [i32; 6];
+        let seen = alloc [bool; 6];
+        let lengths = alloc [i64; 6];
+        p[0] = 1; p[1] = 2; p[2] = 0; p[3] = 4; p[4] = 3; p[5] = 5;
+        let count = cycle_lengths(_, &p, &mut seen, &mut lengths);
+        print_i64(count);
+        for i in 0..count { print(_, " "); print_i64(lengths[i]); }
+        newline();
+    }
+    return 0;
+}

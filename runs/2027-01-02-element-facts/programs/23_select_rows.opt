@@ -1,0 +1,39 @@
+//! out: 2 103 7 100 4
+// Copies the records listed in `rows` whose flag is set; an index outside the table is skipped.
+// Returns how many were copied.
+fn select_rows(
+    n: i64, valid: &[bool; n], ids: &[i32; n], amounts: &[i64; n],
+    k: i64, rows: &[i32; k],
+    out_ids: &mut [i32; k], out_amounts: &mut [i64; k]
+) -> i64 ensures 0 <= result, result <= k {
+    var count: i64 = 0;
+    for j in 0..k invariant 0 <= count && count <= j {
+        let r = i64(rows[j]);
+        if r >= 0 && r < n && valid[r] {
+            out_ids[count] = ids[r];
+            out_amounts[count] = amounts[r];
+            count = count + 1;
+        }
+    }
+    return count;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let valid = alloc [bool; 4];
+        let ids = alloc [i32; 4];
+        let amounts = alloc [i64; 4];
+        let rows = alloc [i32; 4];
+        let out_ids = alloc [i32; 4];
+        let out_amounts = alloc [i64; 4];
+        for i in 0..4 { valid[i] = i != 1; ids[i] = i32(100 + i); amounts[i] = 4 + i; }
+        rows[0] = 3; rows[1] = 1; rows[2] = 0; rows[3] = 9;
+        let count = select_rows(_, &valid, &ids, &amounts, _, &rows, &mut out_ids, &mut out_amounts);
+        print_i64(count);
+        for i in 0..count {
+            print(_, " "); print_i64(i64(out_ids[i]));
+            print(_, " "); print_i64(out_amounts[i]);
+        }
+        newline();
+    }
+    return 0;
+}

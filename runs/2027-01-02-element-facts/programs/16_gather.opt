@@ -1,0 +1,22 @@
+//! out: 30 0 10 0
+// out[i] = b[idx[i]] where the index is valid, else 0.
+fn gather(n: i64, idx: &[i32; n], m: i64, b: &[i32; m], out: &mut [i32; n]) {
+    for i in 0..n {
+        let k = i64(idx[i]);
+        if k >= 0 && k < m { out[i] = b[k]; } else { out[i] = 0; }
+    }
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let idx = alloc [i32; 4];
+        let b = alloc [i32; 3];
+        let d = alloc [i32; 4];
+        idx[0] = 2; idx[1] = -1; idx[2] = 0; idx[3] = 5;
+        b[0] = 10; b[1] = 20; b[2] = 30;
+        gather(_, &idx, _, &b, &mut d);
+        print_i64(i64(d[0]));
+        for i in 1..4 { print(_, " "); print_i64(i64(d[i])); }
+        newline();
+    }
+    return 0;
+}

@@ -2,7 +2,7 @@
 
 A living summary of what has been tried and what was learned, written for people. The detailed, agent-oriented state is in [notes/agent-brief.md](notes/agent-brief.md). The final summary will go in [SUMMARY.md](SUMMARY.md) when the project closes.
 
-_Last updated: 2027-01-01._
+_Last updated: 2027-01-02._
 
 ## Where we are
 
@@ -31,6 +31,7 @@ There is a working compiler. It turns Optimal programs into small Linux programs
 
 ## What does not work
 
+- **A change nobody needed.** We were going to teach the compiler more about conditions on array elements. First we asked an AI that had only read our guide for 24 programs that should trip over it: all 24 worked at the first try, so we did not build it ([details](runs/2027-01-02-element-facts/)).
 - **The prime sieve and the sparse product (both 0.96×)** are a little behind the best reference on the two latest machines. On another one the matrix product was, in an earlier version.
 - **Removing copies from SHA-256.** Four rounds per turn make it unnecessary to move its numbers around, but the program got 4.5% slower: this processor makes those moves for free. Dropped ([measurements](runs/2026-12-31-unrolling/)).
 - **Three ideas for instructions that gave nothing** were removed: one jump per loop turn instead of two, delaying a different copy, and moving each value next to its use ([measurements](runs/2026-12-31-scalar-selection/)).
@@ -49,10 +50,11 @@ Confirm the speed on a dedicated machine. Then build the first demo: an image pi
 Generated from the run logs by `scripts/build_progress.py`. Newest first.
 
 <!-- RUNS:START -->
-15 runs: 9 promising, 6 diagnostic.
+16 runs: 9 promising, 1 failed, 6 diagnostic.
 
 | Date | Run | Verdict | Result | What we learned |
 |---|---|---|---|---|
+| 2027-01-02 02:25 | [Should a condition on an array element teach the proof something?](runs/2027-01-02-element-facts/) | ❌ failed | 0 of 24 first drafts rejected for this reason; 24 of 24 accepted and correct | We believed that agents often write a condition on an array element and then lose a correct program because the compiler learns nothing from it. An AI that had read only our guide wrote 24 programs of exactly the kind where this should happen, and all 24 were accepted and printed the right result. We dropped the change before writing it. |
 | 2027-01-01 22:52 | [Skipping the groups that need no work](runs/2027-01-01-skip-empty-vectors/) | 🟡 promising | 25 loops with much work behind a condition 1.2× to 29× as fast as before on 250,000 elements at every random share, 0.70× to 28× on 1,000 elements repeated; the integer one where gcc was 6.7× ahead is now at 0.57× to 1.08× the best reference, the square roots at 0.59× to 1.51×; the six kernels compile to the same bytes | A loop that does a lot of work behind an if used to handle its elements one by one. Now it asks once for each group of 4 to 32 elements whether any of them needs the work, and skips the group if not. On data that the processor has not seen before, 25 such loops run 1.2 to 29 times as fast as before, whatever share of the elements needs the work. If the same small array is processed again and again, two of them can take up to 1.4 times as long, and with one element in every four needing the work, up to twice as long. |
 | 2027-01-01 15:55 | [Loops with an if, many elements at a time](runs/2027-01-01-if-conversion/) | 🟡 promising | counting with if costs the same as with select (67 ns per 1,000 elements; before 710 and 90); 16 of 19 loops with an if 2.7× to 84× as fast as before, 0.78× to 17.8× the best reference; the other 3 as before, 0.15× to 0.93×; the six kernels compile to the same bytes | A loop that contains an if was about 8 times slower than the same loop written with the select function, because the compiler handled its elements one by one. Now it computes both sides for many elements at once and keeps the right result. At 1,000 elements 16 of 19 common loops run 2.7 to 84 times as fast as before, and 12 of them beat the best of gcc, clang and Rust. Three loops did not change and remain behind, and loops of up to 7 elements can be up to 1.9 ns slower. |
 | 2027-01-01 08:54 | [Remembering what is true after an if](runs/2027-01-01-facts-after-branches/) | 🟡 promising | 11 of 11 correct programs rejected for this reason are now accepted (21 of 24 first drafts pass, before 9); 0 of 554,626 false statements accepted; checking takes 1.07× as long on average, 1.31× at most on existing programs | The compiler forgot what it knew when the two paths of an if met again, so it rejected correct programs. Of 24 common programs written by an AI that had only read our guide, 11 correct ones failed for this reason; now all 11 are accepted and print the right result. None of 554,626 false statements was accepted. Speed of the generated programs does not change. |

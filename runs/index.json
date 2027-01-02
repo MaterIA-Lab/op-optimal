@@ -663,6 +663,32 @@
       "how_es": "Un procesador puede trabajar con entre 4 y 32 números en una sola instrucción, pero entonces hace el trabajo para todos, aunque solo lo necesite uno de cada cien. Ahora el compilador averigua qué parte de un bucle solo importa donde se cumple la condición. Antes de esa parte hace una sola pregunta para todo el grupo y, si ningún elemento necesita el trabajo, salta al grupo siguiente.",
       "compared_with_es": "El mismo compilador antes del cambio y, en nueve bucles, también gcc, clang y Rust con sus ajustes normales más altos. Los bucles los elegimos nosotros. Cada uno se midió con 1.000 elementos una y otra vez, lo que permite al procesador aprender qué viene después, y con 250.000, lo que no se lo permite.",
       "faster_where_es": "Con 250.000 elementos, los 25 bucles que cambian son más rápidos con cualquier proporción, del 0 al 100 %, entre 1,2 y 29 veces. Con 1.000 elementos repetidos, los cálculos largos con raíces cuadradas de 64 bits tardan hasta 1,4 veces más que antes cuando los necesita entre el 10 y el 30 % de los elementos. Si los necesita exactamente uno de cada cuatro, en un patrón regular, algunos bucles pueden tardar el doble. Frente al mejor de C y Rust, los cinco ejemplos de nueve que cambian van entre 0,57 y 24 veces su velocidad. En otros dos, con una cantidad media de trabajo poco frecuente, gcc sigue siendo hasta 8 veces más rápido, porque asume un riesgo que nosotros no asumimos. Todo en una sola máquina compartida."
+    },
+    {
+      "id": "2027-01-02-element-facts",
+      "path": "runs/2027-01-02-element-facts/",
+      "title": "Should a condition on an array element teach the proof something?",
+      "date": "2027-01-02 02:25",
+      "verdict": "failed",
+      "milestone": 0,
+      "summary": "We believed that agents often write a condition on an array element and then lose a correct program because the compiler learns nothing from it. An AI that had read only our guide wrote 24 programs of exactly the kind where this should happen, and all 24 were accepted and printed the right result. We dropped the change before writing it.",
+      "model": "claude-opus-5-6 (configured id; the serving model may differ)",
+      "agent": "claude",
+      "host": "none",
+      "result": "0 of 24 first drafts rejected for this reason; 24 of 24 accepted and correct",
+      "baseline": "the compiler at b4126e0, unchanged",
+      "closes": [
+        "learning from a condition on an array element"
+      ],
+      "cost": "80,427 tokens for the agent that wrote the programs; the rest not captured",
+      "how": "If a program asks whether a[i] is small enough and then uses a[i] as a position, the compiler does not connect the two, because the array could have changed in between. We planned to follow the state of each array so that it would. First we checked whether anyone needs it.",
+      "compared_with": "The planned change was to be measured against today's compiler. Today's compiler left nothing to improve.",
+      "faster_where": "Nothing was built, so nothing got faster or slower. The agent gave the element a name first, as people do in C and Rust, and that already works.",
+      "title_es": "¿Debe enseñar algo a la demostración una condición sobre un elemento de una lista?",
+      "result_es": "No hizo falta. 24 de 24 programas escritos por una IA que solo había leído la guía funcionaron a la primera, sin el cambio que íbamos a hacer.",
+      "how_es": "Si un programa pregunta si a[i] es lo bastante pequeño y luego usa a[i] como posición, el compilador no relaciona las dos cosas, porque la lista podría haber cambiado entre medias. Pensábamos seguir el estado de cada lista para que lo hiciera. Antes comprobamos si alguien lo necesita.",
+      "compared_with_es": "El cambio previsto se iba a medir frente al compilador actual, que no dejó nada que mejorar.",
+      "faster_where_es": "No se construyó nada, así que nada fue más rápido ni más lento. La IA dio primero un nombre al elemento, como se suele hacer en C y Rust, y eso ya funciona."
     }
   ]
 }

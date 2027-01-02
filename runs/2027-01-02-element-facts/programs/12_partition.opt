@@ -1,0 +1,24 @@
+//! out: 3 1 2 3 5 9 8
+// Moves the elements below `pivot` to the front and returns how many there are.
+fn partition(n: i64, a: &mut [i32; n], pivot: i32) -> i64 ensures 0 <= result, result <= n {
+    var store: i64 = 0;
+    for i in 0..n invariant 0 <= store && store <= i {
+        if a[i] < pivot {
+            let t = a[i];
+            a[i] = a[store];
+            a[store] = t;
+            store = store + 1;
+        }
+    }
+    return store;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 6];
+        a[0] = 5; a[1] = 1; a[2] = 8; a[3] = 2; a[4] = 9; a[5] = 3;
+        print_i64(partition(_, &mut a, 5));
+        for i in 0..6 { print(_, " "); print_i64(i64(a[i])); }
+        newline();
+    }
+    return 0;
+}

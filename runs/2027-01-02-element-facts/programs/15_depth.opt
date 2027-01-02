@@ -1,0 +1,30 @@
+//! out: 0 1 1 2 3 invalid
+// Depth of every node; a root has parent -1. Returns false for an invalid parent or a cycle.
+fn depths(n: i64, parent: &[i32; n], depth: &mut [i64; n]) -> bool {
+    for i in 0..n {
+        var at: i64 = i64(parent[i]);
+        var d: i64 = 0;
+        while at != -1 {
+            if at < 0 || at >= n { return false; }
+            if d >= n { return false; }
+            d = d + 1;
+            at = i64(parent[at]);
+        }
+        depth[i] = d;
+    }
+    return true;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let parent = alloc [i32; 5];
+        let depth = alloc [i64; 5];
+        parent[0] = -1; parent[1] = 0; parent[2] = 0; parent[3] = 1; parent[4] = 3;
+        if depths(_, &parent, &mut depth) {
+            for i in 0..5 { print_i64(depth[i]); print(_, " "); }
+        }
+        parent[1] = 4;
+        if depths(_, &parent, &mut depth) { print(_, "valid"); } else { print(_, "invalid"); }
+        newline();
+    }
+    return 0;
+}
