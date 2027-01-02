@@ -1,0 +1,9 @@
+//! exit: 101
+//! out: 1
+//! err: trap: out of memory failed at
+// An array that would end in the last 64 KiB of the 4 GiB. Its end, rounded up, might not fit 32 bits.
+fn main() -> i32 effects io, alloc {
+    print_i64(1); newline();
+    region { let a = alloc [u8; 4294965000]; let b = alloc [u8; 2000]; b[0] = 1; print_i64(i64(a[0])); }
+    return 0;
+}

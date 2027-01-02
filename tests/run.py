@@ -1,9 +1,23 @@
 #!/usr/bin/env python3
 """Runs every test in run/ (compile, execute, compare), fail/ (must be rejected) and the programs
-in docs/*.md, in parallel."""
+in docs/*.md, in parallel. All but those of fail/ also run as WebAssembly, in Node; the tests in wasm/ only run so.
+WASM=0 leaves WebAssembly out."""
 import glob, json, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 D = os.path.dirname(os.path.abspath(__file__)); OPT = os.environ.get("OPTIMAL") or os.path.join(D, "../compiler/target/release/optimal")
+WASM = os.environ.get("WASM") != "0"
+def wasm(f, h, d):
+    """Builds `f` for WebAssembly, with and without every branch flattened, and runs it in our host and in Node's."""
+    for extra, host in ([], "../web/run.mjs"), (["--all-branches"], "../web/run.mjs"), ([], "wasi.mjs"):
+        how = " ".join(["wasm32", *extra, host])
+        c = subprocess.run([OPT, "build", f, "-o", d + "/x.wasm", "--target=wasm32", *extra], capture_output=True, text=True, timeout=60)
+        if c.returncode: return f"{how}: {c.stdout[:300]}{c.stderr[:300]}"
+        try: p = subprocess.run(["node", os.path.join(D, host), d + "/x.wasm"], capture_output=True, text=True, input=h.get("in", ""), timeout=1.5 if "hangs" in h else 30)
+        except subprocess.TimeoutExpired:
+            if "hangs" in h: continue
+            return f"{how}: timeout"
+        if "hangs" in h: return f"{how}: finished with {p.returncode}: {p.stderr[:300]}"
+        if (p.returncode, p.stdout.rstrip("\n")) != (int(h.get("exit", 0)), h["out"]) or h.get("err", "") not in p.stderr: return f"{how}: exit {p.returncode}, {p.stdout[:300]!r}, {p.stderr[:300]!r}"
 def head(f): return dict(l[4:].rstrip("\n").split(": ", 1) for l in open(f) if l.startswith("//! "))
 def one(f):
     h = head(f); name = os.path.relpath(f, D)
@@ -13,6 +27,9 @@ def one(f):
             got = json.loads(c.stdout).get("errors", []) if c.returncode == 1 else []
             return name, None if any(e["code"] == h["error"] and h["says"] in e["message"] and h.get("note", "") in "\n".join(e["notes"]) for e in got) else f"wanted {h['error']} {h['says']!r}, got {c.stdout[:300]}{c.stderr[:300]}"
         if c.returncode: return name, c.stdout[:500] + c.stderr[:500]
+        if WASM:
+            e = wasm(f, h, d)
+            if e or name.startswith("wasm"): return name, e
         if "hangs" in h:  # must still be running: neither finished nor killed by a fault
             try: return name, f"finished with {subprocess.run([d + '/x'], capture_output=True, timeout=1).returncode}"
             except subprocess.TimeoutExpired: return name, None
@@ -29,7 +46,7 @@ def one(f):
 # A merge that was committed without being resolved.
 for m in glob.glob(D + "/../*.md") + glob.glob(D + "/../[!l]*/**/*.md", recursive=True):
     if re.search(r"^(<{7}|>{7}) ", open(m).read(), re.M): sys.exit(f"{m}: unresolved merge conflict")
-fs = sorted(glob.glob(D + "/run/*.opt") + glob.glob(D + "/fail/*.opt"))
+fs = sorted(glob.glob(D + "/run/*.opt") + glob.glob(D + "/fail/*.opt") + (glob.glob(D + "/wasm/*.opt") if WASM else []))
 def safe(f):
     try: return one(f)
     except Exception as e: return os.path.relpath(f, D), f"{type(e).__name__}: {str(e)[:300]}"

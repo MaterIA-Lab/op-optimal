@@ -136,6 +136,9 @@ fn inline(fns: &mut Vec<Func>) {
     let mut order = vec![]; let mut seen = vec![false; n];
     fn dfs(x: usize, g: &[Vec<usize>], seen: &mut [bool], out: &mut Vec<usize>) { if seen[x] { return; } seen[x] = true; for &c in &g[x] { dfs(c, g, seen, out); } out.push(x); }
     for i in 0..n { dfs(i, &g, &mut seen, &mut order); }
+    // Functions that run once: `main`, and what such a function calls from one place outside its loops.
+    let mut once: Vec<bool> = fns.iter().map(|f| f.name == "main").collect();
+    for &i in order.iter().rev() { if once[i] { for b in fns[i].blocks.iter().filter(|b| b.depth == 0) { for v in &b.ins { if let Op::Call(c, _) = fns[i].ops[*v as usize] { once[c] |= sites[c] == 1 && !rec[c]; } } } } }
     for &i in &order {
         loop {
             let size = |f: &Func| f.blocks.iter().map(|b| b.ins.iter().filter(|&&v| f.ops[v as usize] != Op::Here).count() + 1).sum::<usize>();
@@ -143,7 +146,9 @@ fn inline(fns: &mut Vec<Func>) {
             let mut hit = None;
             'o: for (b, bl) in fns[i].blocks.iter().enumerate() { for (k, v) in bl.ins.iter().enumerate() { if let Op::Call(c, a) = &fns[i].ops[*v as usize] {
                 let s = size(&fns[*c]);
-                if !rec[*c] && *c != i && (s <= 60 || (sites[*c] == 1 && s < 4000) || (bl.depth > 0 && s <= 150)) && me < 8000 { hit = Some((b, k, *v, *c, a.clone())); break 'o; }
+                // Inside a function that runs once, a loop would stay in the slow code of an engine for good.
+                let stuck = fns[i].engine && once[i] && fns[*c].blocks.iter().any(|b| b.depth > 0);
+                if !rec[*c] && *c != i && !stuck && (s <= 60 || (sites[*c] == 1 && s < 4000) || (bl.depth > 0 && s <= 150)) && me < 8000 { hit = Some((b, k, *v, *c, a.clone())); break 'o; }
             } } }
             let Some((b, k, v, c, args)) = hit else { break };
             let callee = fns[c].clone();
@@ -254,13 +259,13 @@ fn simplify(f: &mut Func, v: V, pre: &mut Vec<V>) -> S {
                 (BO::DivU, c) if c > 0 && c.count_ones() == 1 => { let k = f.val(Op::CI(c.trailing_zeros() as i64), t); pre.push(k); return S::New(Op::Bin(BO::Shr, a, k)); }
                 (BO::RemU, c) if c > 0 && c.count_ones() == 1 => { let k = f.val(Op::CI(c - 1), t); pre.push(k); return S::New(Op::Bin(BO::And, a, k)); }
                 // Dividend < 2^63 (all types but u64): multiply by the rounded-up reciprocal.
-                (BO::DivU, c) if c > 2 && t != P::U64 => {
+                (BO::DivU, c) if c > 2 && t != P::U64 && !f.engine => {
                     let s = 63 - c.leading_zeros() as i64; // 2^s < c < 2^(s+1)
                     let m = ((1u128 << (64 + s)) / c as u128 + 1) as u64;
                     let k = f.val(Op::CI(m as i64), P::U64); let sh = f.val(Op::CI(s), t); let h = f.val(Op::Bin(BO::MulHU, a, k), t);
                     pre.extend([k, sh, h]); return S::New(Op::Bin(BO::Shr, h, sh));
                 }
-                (BO::RemU, c) if c > 2 && t != P::U64 => {
+                (BO::RemU, c) if c > 2 && t != P::U64 && !f.engine => {
                     let k = f.val(Op::CI(c), t); let q = f.val(Op::Bin(BO::DivU, a, k), t); let m = f.val(Op::Bin(BO::Mul, q, k), t);
                     pre.extend([k, q, m]); return S::New(Op::Bin(BO::Sub, a, m));
                 }

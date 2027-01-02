@@ -85,7 +85,7 @@ impl Alone {
         for (b, o) in f.blocks.iter().enumerate() { if !body.contains(&b) { live.extend(o.term.uses()); for &v in &o.ins { live.extend(f.ops[v as usize].uses()); } } }
         live.retain(|v| made.contains(v)); live.sort(); live.dedup();
         let blocks = f.blocks.iter().enumerate().map(|(b, o)| if body.contains(&b) { o.clone() } else { Block::default() }).collect();
-        let mut g = Func { name: f.name.clone(), params: vec![], blocks, ops: f.ops.clone(), ty: f.ty.clone(), lanes: f.lanes.clone(), ret: None, free: f.free.clone(), rare: f.rare.clone() };
+        let mut g = Func { name: f.name.clone(), params: vec![], blocks, ops: f.ops.clone(), ty: f.ty.clone(), lanes: f.lanes.clone(), ret: None, free: f.free.clone(), rare: f.rare.clone(), engine: f.engine };
         let Term::Jmp(_, first) = f.blocks[before].term.clone() else { unreachable!("a preheader only leads to its loop") };
         // The constants that the loop reads come along, so that equal ones are found to be equal.
         let mut known: Vec<V> = body.iter().flat_map(|&b| f.blocks[b].ins.iter().flat_map(|&v| f.ops[v as usize].uses()).chain(f.blocks[b].term.uses())).chain(first.iter().copied()).collect();

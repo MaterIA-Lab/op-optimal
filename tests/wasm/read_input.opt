@@ -1,0 +1,20 @@
+//! in: one two  three
+//! out: 3 11 0 -1
+// Counts words and letters. At the end of the input a read gives 0, and a file that is not open a negative number.
+fn main() -> i32 effects io, alloc {
+    region {
+        let text = alloc [u8; 5];
+        var words: i64 = 0; var letters: i64 = 0; var inside: bool = false; var n: i64{..6} = 1;
+        while n > 0 {
+            n = sys_read(0, &mut text, 0, 5);
+            for i in 0..n {
+                if text[i] > 32 { letters = letters +% 1; if !inside { words = words +% 1; } inside = true; } else { inside = false; }
+            }
+        }
+        let end = sys_read(0, &mut text, 0, 5);
+        let bad = sys_write(77, &text, 0, 5);
+        print_i64(words); print(_, " "); print_i64(letters); print(_, " "); print_i64(end); print(_, " ");
+        if bad < 0 { print_i64(-1); } newline();
+    }
+    return 0;
+}

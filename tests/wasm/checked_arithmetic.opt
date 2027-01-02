@@ -1,0 +1,13 @@
+//! out: 9223372036854775807 -9223372036854775808 9223372036854775807 -9223372036854775808 18446744073709551615 0 18446744073709551615
+// The largest results that fit, with every operation checked at run time. The values come from memory.
+fn main() -> i32 effects io, alloc, trap {
+    region {
+        let a = alloc [i64; 8]; let b = alloc [u64; 8];
+        a[0] = 9223372036854775800; a[1] = 7; a[2] = -9223372036854775808; a[3] = -1; a[4] = 3; a[5] = 3074457345618258602; a[6] = 1;
+        b[0] = 18446744073709551610; b[1] = 5; b[2] = 4294967295; b[3] = 4294967297;
+        print_i64(a[0] + a[1]); print(_, " "); print_i64(a[2] - (a[6] - a[6])); print(_, " ");
+        print_i64(a[4] * a[5] + a[6]); print(_, " "); print_i64(a[2] * a[6]); print(_, " ");
+        print_u64(b[0] + b[1]); print(_, " "); print_u64(b[1] - b[1]); print(_, " "); print_u64(b[2] * b[3]); newline();
+    }
+    return 0;
+}

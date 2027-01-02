@@ -1,5 +1,5 @@
 //! Command line driver. Every command has a machine-readable form (`--json`).
-mod ast; mod carry; mod cases; mod chains; mod elf; mod flatten; mod ir; mod kernel; mod opt; mod parse; mod prove; mod regcheck; mod sema; mod skip; mod vec; mod x64;
+mod ast; mod carry; mod cases; mod chains; mod elf; mod flatten; mod ir; mod kernel; mod opt; mod parse; mod prove; mod regcheck; mod sema; mod skip; mod vec; mod wasm; mod x64;
 use ast::Diag;
 use std::process::exit;
 
@@ -7,7 +7,8 @@ const STD: &str = include_str!("../../std/core.opt");
 const HELP: &str = "optimal: compiler for the Optimal language (stage 0)
 
   optimal build FILE.opt [-o OUT] [--json]   compile to a static Linux x86-64 executable
-  optimal run   FILE.opt                     compile and run
+  optimal build FILE.opt --target=wasm32     compile to a WebAssembly module, FILE.wasm
+  optimal run   FILE.opt                     compile and run (x86-64 only)
   optimal check FILE.opt [--json]            type-check and prove; report the pending checks
   optimal ir    FILE.opt                     print the optimised intermediate representation
 
@@ -32,6 +33,8 @@ fn main() {
     let pos: Vec<&String> = { let mut v = vec![]; let mut i = 0; while i < args.len() { if args[i] == "-o" { i += 2; continue; } if !args[i].starts_with("--") { v.push(&args[i]); } i += 1; } v };
     if pos.len() != 2 || !["build", "run", "check", "ir"].contains(&pos[0].as_str()) { eprint!("{HELP}"); exit(2); }
     let (cmd, file) = (pos[0].as_str(), pos[1].as_str());
+    let wasm = match args.iter().rev().find_map(|a| a.strip_prefix("--target=")) { None | Some("x86-64") => false, Some("wasm32") => true, Some(t) => { eprintln!("unknown target `{t}`: the targets are `x86-64` (the default) and `wasm32`"); exit(2) } };
+    if wasm && cmd == "run" { eprintln!("`run` only runs x86-64 programs. Use `optimal build {file} --target=wasm32`, then `node web/run.mjs` with the module it writes"); exit(2) }
     let src = std::fs::read_to_string(file).unwrap_or_else(|e| { eprintln!("{file}: {e}"); exit(2) });
     let mut prog = ast::Program::default();
     if let Err(d) = parse::Parser::parse(STD, true, &mut prog) { fail("std/core.opt", &[d], json); }
@@ -51,16 +54,17 @@ fn main() {
     let mf = &prog.fns[main];
     if !mf.params.is_empty() || !mf.requires.is_empty() || mf.ret.as_ref().is_none_or(|t| t.p != ast::P::I32) { fail(file, &[Diag { code: "E-MAIN", pos: mf.pos, msg: "`main` must be `fn main() -> i32` without `requires`".into(), notes: vec![] }], json); }
     let has = |o: &str| args.iter().any(|a| a == o);
+    for f in &mut m.fns { f.engine = wasm; }
     opt::run(&mut m.fns, !has("--no-vec"), has("--all-branches"));
     if cmd == "ir" { for f in &m.fns { if !matches!(f.blocks[0].term, ir::Term::Dead) { print!("{}", f.dump()); } } return; }
     let msgs: Vec<String> = m.traps.iter().map(|t| format!("trap: {} failed at {}:{}:{}\n", t.what, if t.std { "std/core.opt" } else { file }, t.pos.line, t.pos.col)).collect();
     let stress = args.iter().find_map(|a| a.strip_prefix("--stress-alloc=")).map_or(0, |n| n.parse().unwrap_or_else(|_| { eprint!("{HELP}"); exit(2) }));
     // Never write a program that the checker rejects.
-    let code = x64::module(&m.fns, main, &msgs, &m.strs, stress).unwrap_or_else(|e| fail(file, &[Diag { code: "E-INTERNAL", pos: ast::Pos { line: 1, col: 1 }, msg: format!("compiler bug, nothing was written: {e}"), notes: vec![] }], json));
-    let img = elf::image(&code);
-    let out = args.iter().position(|a| a == "-o").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| if cmd == "run" { format!("{}/optimal-run-{}", std::env::temp_dir().display(), std::process::id()) } else { file.trim_end_matches(".opt").to_string() });
+    let img = if wasm { wasm::module(&m.fns, main, &msgs, &m.strs) } else { x64::module(&m.fns, main, &msgs, &m.strs, stress).map(|c| elf::image(&c)) }
+        .unwrap_or_else(|e| fail(file, &[Diag { code: "E-INTERNAL", pos: ast::Pos { line: 1, col: 1 }, msg: format!("compiler bug, nothing was written: {e}"), notes: vec![] }], json));
+    let out = args.iter().position(|a| a == "-o").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| if cmd == "run" { format!("{}/optimal-run-{}", std::env::temp_dir().display(), std::process::id()) } else { format!("{}{}", file.trim_end_matches(".opt"), if wasm { ".wasm" } else { "" }) });
     use std::os::unix::fs::PermissionsExt;
-    if let Err(e) = std::fs::write(&out, &img).and_then(|_| std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o755))) { eprintln!("{out}: {e}"); exit(2); }
+    if let Err(e) = std::fs::write(&out, &img).and_then(|_| std::fs::set_permissions(&out, std::fs::Permissions::from_mode(if wasm { 0o644 } else { 0o755 }))) { eprintln!("{out}: {e}"); exit(2); }
     if cmd == "run" {
         let st = std::process::Command::new(&out).status(); let _ = std::fs::remove_file(&out);
         use std::os::unix::process::ExitStatusExt;

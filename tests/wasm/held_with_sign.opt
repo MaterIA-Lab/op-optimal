@@ -1,0 +1,15 @@
+//! out: 18446744073709551616 4294967291 1 0 1
+// Integers that the module holds in 32 bits, where the operation needs to know how they extend to 64.
+fn show(x: f64) effects io, alloc { print_u64(bits(x)); }
+fn work(n: i64, a: &[i32; n], b: &[u32; n], k: i64{0..n}) effects io, alloc {
+    let wide = u64%(a[k]);
+    if f64(wide) == 18446744073709551616.0 { print(_, "18446744073709551616 "); } else { show(f64(wide)); }
+    print_i64(i64(b[k])); print(_, " ");
+    print_i64(select(u64%(a[k]) > u64(b[k]), 1, 0)); print(_, " ");
+    print_i64(select(i64(a[k]) > i64(b[k]), 1, 0)); print(_, " ");
+    print_i64(select(f64(b[k]) == 4294967291.0, 1, 0)); newline();
+}
+fn main() -> i32 effects io, alloc {
+    region { let a = alloc [i32; 3]; let b = alloc [u32; 3]; a[1] = -5; b[1] = 4294967291; work(_, &a, &b, 1); }
+    return 0;
+}
