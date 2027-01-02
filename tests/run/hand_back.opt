@@ -1,0 +1,130 @@
+//! out: 100100 78007 9800 4856 50500 719296 0 9431440958499630003 18019317401000350657 14001762227066675050 4770907852560662528 3830391484 out 6014792222314985082 13930406811353628672 4699786498042494976 1621326791 out 4143682098007182907 13912057015479566336 4681324930086731776 3115294206 out 4681333673231752717 13885576914883575808 4655027132559261696 3410261672 -1331106305192648342 4,13,22,414 5851854096719895038 -23621332581 0 28419552 -7186802986280223424 20 2368 3 606 -1 999 41 42 43 44
+//! exit: 101
+//! err: trap: check failed
+//! stress: 4
+// Loops of functions that run a few times. For WebAssembly they hand back their state after some turns and go on
+// (notes/design/hand-back.md); tests/run.py builds this with three paces.
+// Counters that move by any amount, in both directions, up to the ends of their types.
+fn up(from: i64, to: i64, by: i64{1..}) -> i64 {
+    var q: i64 = from; var n: i64 = 0;
+    while q < to { n = n +% 1; if q > 9223372036854775807 - by { break; } q = q + by; }
+    return n *% 1000 +% q % 1000;
+}
+fn down(from: i64, by: i64{1..1000000}) -> i64 {
+    var q: i64{0..} = 0; if from > 0 { q = from; }
+    var n: i64 = 0;
+    while q > 0 { n = n +% q; if q < by { break; } q = q - by; }
+    return n *% 10 +% q;
+}
+fn ends(a: &mut [u8; 64]) -> u64 {
+    var s: u64 = 0;
+    let high: u64 = 18446744073709551500; for i in high..18446744073709551615 { s = s ^ (i *% 31); }
+    for i in i64(9223372036854775700)..9223372036854775807 { s = s +% u64(i); }
+    for i in i8(-128)..127 { s = s *% 3 +% u64%(i64(i)); }
+    for i in u8(0)..64 { a[i64(i)] = i; }
+    return s;
+}
+// Values of every type that are read after the loop, left at different turns and by different ways out.
+fn leaves(n: i64{1..65}, a: &[u8; 64], out: i64{0..200}) -> i64 effects io, alloc {
+    var b: bool = false; var c: i8 = -1; var d: u32 = 4000000000; var e: f32 = 0.5; var f: f64 = -0.25; var g: u64 = 1; var h: u16 = 65535;
+    for i in 0..n {
+        let v = i64(a[i]);
+        if v == out { print(_, "out "); break; }
+        b = !b; c = c +% 3; d = d +% 400000001; e = e * 1.5; f = f - f64(e); g = g *% 6364136223846793005 +% 1; h = h -% 7;
+        if v == out + 20 { return v; }
+    }
+    var r: i64 = i64(c) +% i64(d) +% i64(h) *% 3;
+    if b { r = r +% 1000000; }
+    print_u64(g); print(_, " "); print_u64(bits(f)); print(_, " "); print_u64(bits(f64(e))); print(_, " ");
+    return r;
+}
+// Three levels. The innermost loop is long in some turns only, so the nest changes between its two forms.
+fn nest(a: &mut [i32; 64]) -> i64 {
+    var s: i64 = 0; var last: i64 = 0;
+    for i in 0..9 {
+        var t: i64 = i;
+        for j in 0..7 {
+            var long: i64{0..65} = 2; if (i * 7 + j) % 11 == 5 { long = 64; }
+            if (i + j) % 5 == 3 { continue; }
+            for k in 0..long { a[k] = a[k] +% i32(k * j + i); t = t *% 33 +% i64(a[k]); last = k + j; }
+            if t % 97 == 13 { break; }
+        }
+        s = s ^ t;
+    }
+    return s +% last;
+}
+// Output, memory and checks keep their order across calls.
+fn talk(n: i64{0..100}) -> i64 effects io, alloc {
+    var s: i64 = 0;
+    for i in 0..n {
+        region {
+            let a = alloc [i64; 8];
+            for k in 0..8 { s = s +% a[k]; a[k] = i + k; }
+            if i % 9 == 4 { print_i64(i); print(_, ","); continue; }
+            s = s +% a[i % 8];
+            if s > 400 { break; }
+        }
+    }
+    return s;
+}
+// Two places in one array: each turn reads what the one before wrote. The places are computed before the loop, and the
+// loop must still know that they belong to the same array.
+fn overlap(a: &mut [i32; 64], p: i64{0..20}, q: i64{0..20}) -> i64 {
+    for i in 0..40 { a[q * 1 + i + 1] = a[p + i] +% 3; }
+    var s: i64 = 0; for i in 0..64 { s = s *% 7 +% i64(a[i]); }
+    return s;
+}
+// A sum behind a wrapping one does not fit its type, and is read after the loop in both forms.
+fn wide(a: &[i32; 64], n: i64{1..65}) -> i64 {
+    var x: i32 = 2147483000; var y: i64 = 0;
+    for i in 0..n { y = i64(x) + i64(a[i]) + 1000; x = x +% a[i] +% 1000; }
+    return y *% 10 +% i64(x);
+}
+// A division that only the test before the loop allows.
+fn guarded(a: &[i32; 64], d: i64{0..9}) -> i64 {
+    var s: i64 = 0;
+    if d > 0 { for i in 0..64 { s = s +% i64(a[i]) *% (1000 / d); if s % 1000 == 999 { break; } } }
+    return s;
+}
+// Tests at its end, so it has a turn even if it begins beyond the bound.
+fn at_least_once(from: i64, to: i64) -> i64 {
+    var i: i64 = from; var s: i64 = 5;
+    while true { s = s *% 3 +% i; i = i +% 1; if i < to { continue; } break; }
+    return s;
+}
+// Leaves two loops at once, in the first turn of the outer one, in a later one, or never.
+fn find(a: &[i32; 64], v: i32) -> i64 {
+    for i in 0..8 {
+        if a[i * 8] == 0 -% v { return -i; }
+        for j in 0..8 { if a[i * 8 + j] == v { return i * 100 + j; } }
+    }
+    return 999;
+}
+// A function that calls itself runs an unknown number of times.
+fn deep(n: i64{0..20}) -> i64 {
+    var s: i64 = 1;
+    for i in 0..n { s = s *% 3 +% i; }
+    if n > 0 { s = s ^ deep(n - 1); }
+    for i in 0..n { s = s *% 5 +% i; }
+    return s;
+}
+fn main() -> i32 effects io, alloc, trap {
+    region {
+        let a = alloc [u8; 64]; let w = alloc [i32; 64];
+        print_i64(up(0, 100, 1)); print(_, " "); print_i64(up(-7, 1000, 13)); print(_, " "); print_i64(up(9223372036854775000, 9223372036854775807, 100)); print(_, " ");
+        print_i64(up(0, 9223372036854775807, 2305843009213693952)); print(_, " ");
+        print_i64(down(100, 1)); print(_, " "); print_i64(down(1000, 7)); print(_, " "); print_i64(down(-5, 3)); print(_, " ");
+        print_u64(ends(&mut a)); print(_, " ");
+        print_i64(leaves(64, &a, 100)); print(_, " "); print_i64(leaves(64, &a, 37)); print(_, " "); print_i64(leaves(50, &a, 30)); print(_, " "); print_i64(leaves(50, &a, 20)); print(_, " ");
+        print_i64(nest(&mut w)); print(_, " ");
+        print_i64(talk(50)); print(_, " ");
+        print_i64(deep(9)); print(_, " ");
+        for z in 0..64 { w[z] = i32(z * z); } let at = i64(a[5]);
+        print_i64(wide(&w, 50)); print(_, " "); print_i64(guarded(&w, at - 5)); print(_, " "); print_i64(guarded(&w, at - 2)); print(_, " "); print_i64(overlap(&mut w, at, at)); print(_, " "); print_i64(at_least_once(at, -at)); print(_, " "); print_i64(at_least_once(at - 9, 2));
+        for z in 0..64 { w[z] = i32(z) - 24; }
+        print(_, " "); print_i64(find(&w, -21)); print(_, " "); print_i64(find(&w, 30)); print(_, " "); print_i64(find(&w, 16)); print(_, " "); print_i64(find(&w, 77));
+        var i: i64 = 0;
+        while true { i = i +% 1; if i > 40 { print(_, " "); print_i64(i); } check i < 44; }
+    }
+    return 0;
+}

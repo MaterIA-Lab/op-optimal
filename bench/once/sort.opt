@@ -1,0 +1,13 @@
+// Insertion sort: the inner loop is short at first and grows.
+fn main() -> i32 effects io, alloc {
+    region {
+        let n: i64 = 20000; let a = alloc [i32; 20000];
+        for i in 0..n { a[i] = i32%(i *% 2654435761 >> 7); }
+        let t = clock_ns();
+        for i in 1..n { let v = a[i]; var j: i64{0..20000} = i; while j > 0 { let u = a[j - 1]; if u <= v { break; } a[j] = u; j = j - 1; } a[j] = v; }
+        let t2 = clock_ns();
+        var s: i64 = 0; for i in 0..n { s = s *% 31 +% i64(a[i]); }
+        print_i64(t2 -% t); print(_, " "); print_i64(s); newline();
+    }
+    return 0;
+}

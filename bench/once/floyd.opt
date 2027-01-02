@@ -1,0 +1,13 @@
+// Shortest paths between all pairs: three loops of the same length, with a choice inside.
+fn main() -> i32 effects io, alloc {
+    region {
+        let n: i64 = 300; let d = alloc [i32; n * n];
+        for i in 0..n { for j in 0..n { d[i * n + j] = i32((i * 7919 + j * 104729) % 1000) + 1; } }
+        let t = clock_ns();
+        for k in 0..n { for i in 0..n { let x = d[i * n + k]; for j in 0..n { let y = x +% d[k * n + j]; if y < d[i * n + j] { d[i * n + j] = y; } } } }
+        let t2 = clock_ns();
+        var s: i64 = 0; for i in 0..n * n { s = s *% 31 +% i64(d[i]); }
+        print_i64(t2 -% t); print(_, " "); print_i64(s); newline();
+    }
+    return 0;
+}

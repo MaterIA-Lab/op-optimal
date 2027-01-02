@@ -1,0 +1,16 @@
+// Counts words and lines in 8 MB of text, byte by byte.
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [u8; 8000000]; var z: u32 = 7;
+        for i in 0..8000000 { z = z *% 1664525 +% 1013904223; let r = z >> 27; var c: u8 = 97; if r < 5 { c = 32; } if r == 9 { c = 10; } a[i] = c; }
+        let t = clock_ns();
+        var words: i64 = 0; var lines: i64 = 0; var inside: bool = false; var longest: i64 = 0; var len: i64 = 0;
+        for i in 0..8000000 {
+            let c = a[i];
+            if c == 10 { lines = lines +% 1; longest = max(longest, len); len = 0; } else { len = len +% 1; }
+            if c == 32 || c == 10 { inside = false; } else { if !inside { words = words +% 1; } inside = true; }
+        }
+        print_i64(clock_ns() -% t); print(_, " "); print_i64(words); print(_, ":"); print_i64(lines); print(_, ":"); print_i64(longest); newline();
+    }
+    return 0;
+}

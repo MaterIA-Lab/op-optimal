@@ -1,0 +1,12 @@
+fn main() -> i32 effects io, alloc {
+    region {
+        let n: i64 = 20000000; let f = alloc [u8; 20000000];
+        for i in 0..n { f[i] = 1; }
+        let t = clock_ns();
+        var p: i64{2..} = 2;
+        while p < 4473 { if f[p] == 1 { var q: i64{0..} = p * p; while q < n { f[q] = 0; q = q + p; } } p = p + 1; }
+        var c: i64 = 0; for i in 2..n { c = c +% i64(f[i]); }
+        print_i64(clock_ns() -% t); print(_, " "); print_i64(c); newline();
+    }
+    return 0;
+}

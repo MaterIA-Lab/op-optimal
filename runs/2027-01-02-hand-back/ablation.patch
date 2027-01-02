@@ -1,0 +1,16 @@
+--- a/compiler/src/handback.rs
++++ b/compiler/src/handback.rs
+@@ -135,6 +135,13 @@
+         n.work = work; n.leaf = leaf; n.take = can && work.is_none_or(|w| w > pace.start);
+         n.start = if leaf { (pace.start / each).max(1) } else { 1 };
+     }
++    match std::env::var("ABL").as_deref() {
++        // innermost loops only
++        Ok("inner") => for l in 0..out.len() { let has = (0..l).any(|m| out[m].around.contains(&l)); if has { out[l].take = false; } else { out[l].leaf = true; } },
++        // the outermost only, whole
++        Ok("outer") => for l in 0..out.len() { if out[l].around.iter().any(|&m| out[m].take) { out[l].take = false; } else { let has = (0..l).any(|m| out[m].around.contains(&l)); out[l].leaf = true; if has { out[l].start = 1; } } },
++        _ => {}
++    }
+     out
+ }
+ 

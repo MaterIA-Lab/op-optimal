@@ -1,0 +1,15 @@
+// Longest common subsequence of two texts: each value needs the one before it, so nothing is vectorised.
+fn main() -> i32 effects io, alloc {
+    region {
+        let n: i64 = 5000; let x = alloc [u8; n]; let y = alloc [u8; n]; let row = alloc [i32; n + 1];
+        var z: u32 = 12345;
+        for i in 0..n { z = z *% 1664525 +% 1013904223; x[i] = u8%(z >> 24) & 7; z = z *% 1664525 +% 1013904223; y[i] = u8%(z >> 24) & 7; }
+        let t = clock_ns();
+        for i in 0..n {
+            var diag: i32 = 0; let c = x[i];
+            for j in 0..n { let up = row[j + 1]; var v: i32 = max(up, row[j]); if y[j] == c { v = diag +% 1; } diag = up; row[j + 1] = v; }
+        }
+        print_i64(clock_ns() -% t); print(_, " "); print_i64(i64(row[n])); newline();
+    }
+    return 0;
+}

@@ -1,0 +1,14 @@
+// Heat on a plate: 60 steps of two nests, one after the other.
+fn main() -> i32 effects io, alloc {
+    region {
+        let n: i64 = 500; let a = alloc [f64; n * n]; let b = alloc [f64; n * n];
+        for i in 0..n * n { a[i] = f64(i * 7919 % 1000); }
+        let t = clock_ns();
+        for r in 0..60 {
+            for i in 1..n - 1 { for j in 1..n - 1 { b[i * n + j] = 0.25 * (a[(i - 1) * n + j] + a[(i + 1) * n + j] + a[i * n + j - 1] + a[i * n + j + 1]); } }
+            for i in 1..n - 1 { for j in 1..n - 1 { a[i * n + j] = b[i * n + j]; } }
+        }
+        print_i64(clock_ns() -% t); print(_, " "); print_u64(bits(a[250 * n + 77])); newline();
+    }
+    return 0;
+}

@@ -7,8 +7,9 @@ from concurrent.futures import ThreadPoolExecutor
 D = os.path.dirname(os.path.abspath(__file__)); OPT = os.environ.get("OPTIMAL") or os.path.join(D, "../compiler/target/release/optimal")
 WASM = os.environ.get("WASM") != "0"
 def wasm(f, h, d):
-    """Builds `f` for WebAssembly, with and without every branch flattened, and runs it in our host and in Node's."""
-    for extra, host in ([], "../web/run.mjs"), (["--all-branches"], "../web/run.mjs"), ([], "wasi.mjs"):
+    """Builds `f` for WebAssembly, as usual, with every branch flattened and loops that hand back at once, and
+    with some of those loops counted as long. Runs it in our host and in Node's."""
+    for extra, host in ([], "../web/run.mjs"), (["--all-branches", "--hand-back=1"], "../web/run.mjs"), (["--hand-back=3"], "wasi.mjs"):
         how = " ".join(["wasm32", *extra, host])
         c = subprocess.run([OPT, "build", f, "-o", d + "/x.wasm", "--target=wasm32", *extra], capture_output=True, text=True, timeout=60)
         if c.returncode: return f"{how}: {c.stdout[:300]}{c.stderr[:300]}"

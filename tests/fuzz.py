@@ -999,8 +999,9 @@ def one(seed):
         f = os.path.join(d, "f.opt"); open(f, "w").write(src)
         # Second build: values placed at random, to reach register and spill combinations that ordinary
         # allocation rarely produces, and every branch of a loop flattened that can be.
-        # Third build: WebAssembly, in Node, with one of the two ways to treat branches.
-        builds = [[], [f"--stress-alloc={seed + 1}", "--all-branches"]] + ([["--target=wasm32", *["--all-branches"] * (seed % 2)]] if WASM else [])
+        # Third build: WebAssembly, in Node, with one of the two ways to treat branches, and loops of `main` that
+        # hand back as in a normal build, after every few turns (which the short loops here need), or rarely.
+        builds = [[], [f"--stress-alloc={seed + 1}", "--all-branches"]] + ([["--target=wasm32", *["--all-branches"] * (seed % 2), *[[], ["--hand-back=1"], ["--hand-back=3"], ["--hand-back=20"]][seed // 2 % 4]]] if WASM else [])
         for extra in builds:
             how = " ".join(["", *extra]); run = [*NODE, f[:-4]] if "--target=wasm32" in extra else [f[:-4]]
             running = False

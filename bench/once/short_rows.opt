@@ -1,0 +1,14 @@
+// A sparse product: many rows of 10 elements.
+fn main() -> i32 effects io, alloc {
+    region {
+        let n: i64 = 400000;
+        let col = alloc [i64{0..400000}; 4000000]; let val = alloc [f64; 4000000];
+        let x = alloc [f64; 400000]; let y = alloc [f64; 400000];
+        for i in 0..4000000 { col[i] = i * 7919 % 400000; val[i] = f64(i % 13); }
+        for i in 0..400000 { x[i] = f64(i % 17); }
+        let t = clock_ns();
+        for i in 0..400000 { var s: f64 = 0.0; for k in i * 10..i * 10 + 10 { s = s + val[k] * x[col[k]]; } y[i] = s; }
+        print_i64(clock_ns() -% t); print(_, " "); print_u64(bits(y[1234])); newline();
+    }
+    return 0;
+}

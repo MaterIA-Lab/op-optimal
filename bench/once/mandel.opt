@@ -1,0 +1,12 @@
+fn main() -> i32 effects io, alloc {
+    let t = clock_ns();
+    var total: i64 = 0;
+    for py in 0..400 { for px in 0..600 {
+        let cx: f64 = f64(px) * 0.005 - 2.0; let cy: f64 = f64(py) * 0.005 - 1.0;
+        var x: f64 = 0.0; var y: f64 = 0.0; var k: i64 = 0;
+        while k < 200 { let xx = x * x; let yy = y * y; if xx + yy > 4.0 { break; } y = 2.0 * x * y + cy; x = xx - yy + cx; k = k + 1; }
+        total = total +% k;
+    } }
+    print_i64(clock_ns() -% t); print(_, " "); print_i64(total); newline();
+    return 0;
+}

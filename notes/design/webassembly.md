@@ -62,8 +62,8 @@ Addresses are 32 bits, so this saves most conversions.
 - **Inlining can make a program slower.** V8 compiles each function quickly and badly first, then well, but it
   cannot replace a function that is running. We inlined the kernels into `main`, which runs once, so they stayed
   in the bad code: SHA-256 took 4.4 ms instead of 0.84. Now a function with a loop is not inlined into code that
-  runs once (`stuck` in `opt.rs`, only for this target). **A loop written directly in `main` still has the
-  problem.** Moving such loops into functions of their own is the next step.
+  runs once (`stuck` in `opt.rs`, only for this target). Loops written directly in `main` had the same problem
+  until they learned to [hand back](hand-back.md).
 - **Division by a constant stays a division.** x86 code multiplies and takes the upper half of 128 bits, which
   WebAssembly cannot express. V8 does the same thing itself.
 
