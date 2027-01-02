@@ -1,6 +1,6 @@
 ---
 title: Image steps joined by the compiler, with the proof of why
-date: 2027-01-02 19:30
+date: 2027-01-02 16:15
 verdict: promising
 milestone: 2
 summary: Programs that treat an image in several steps are clearest with one loop per step and a whole image between them, but that wastes memory and time. The compiler now joins the steps into one loop that does a few rows of each, and keeps only those rows. It proves that the new order is right with the same checker that proves programs safe. 12 programs by an AI that had only read our guide run 1.21 times as fast on average at 1920×1080 and need 2.7 times less memory; the best one is 2.6 times as fast, and five gain 5% or less.
@@ -93,7 +93,7 @@ Two matrix products one after the other, joined row by row, took 1.4 times as lo
 
 - **`tests/fuse_fuzz.py`** is new: random stages against Python, without fusion, with it, and with the printed program built again. 3,000 programs on the last version but one and 6,000 on the last, no mismatch; 2,948 of the 6,000 have smaller arrays. Before that, 3,700 with fewer kinds of stage, also none.
 - **`tests/fuzz.py`:** 6,000 on the unchanged compiler, 6,000 on the last version but one and 2,000 on the last, no mismatch. **`prove_fuzz.py`:** 0 of 184,637 false statements accepted in two sets.
-- **Faults:** 22 in `fuse.rs`, all caught, 7 of them by the fuzzer alone. Five were missed at first: three needed a directed test ([fuse_conditions.opt](../../tests/run/fuse_conditions.opt)), one a larger image, and one was taken out because the check of the joined program refuses its effect anyway. The older faults were not run again; their texts still apply.
+- **Faults:** 22 in `fuse.rs`, all caught, 7 of them by the fuzzer alone. Six were missed at first: five needed a directed test ([fuse_conditions.opt](../../tests/run/fuse_conditions.opt)), and one was taken out because the check of the joined program refuses its effect anyway. The older faults were not run again; their texts still apply.
 - **Once, a WebAssembly program did not end in 20 s** during the first run of the new fuzzer (about 375 such programs). The fuzzer did not note which. The same 1,500 programs passed in a second run; 4,500 more runs of them took 0.08 s at most, and the compiler wrote the same bytes each time. It has not come back in about 2,550 later programs. This container is stopped and resumed at times, which may be the reason, but **the cause is not known**. The fuzzer now reports the seed.
 
 ## Also changed: constants can be computed

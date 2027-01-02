@@ -765,7 +765,7 @@
       "id": "2027-01-02-stage-fusion",
       "path": "runs/2027-01-02-stage-fusion/",
       "title": "Image steps joined by the compiler, with the proof of why",
-      "date": "2027-01-02 19:30",
+      "date": "2027-01-02 16:15",
       "verdict": "promising",
       "milestone": 2,
       "summary": "Programs that treat an image in several steps are clearest with one loop per step and a whole image between them, but that wastes memory and time. The compiler now joins the steps into one loop that does a few rows of each, and keeps only those rows. It proves that the new order is right with the same checker that proves programs safe. 12 programs by an AI that had only read our guide run 1.21 times as fast on average at 1920×1080 and need 2.7 times less memory; the best one is 2.6 times as fast, and five gain 5% or less.",
