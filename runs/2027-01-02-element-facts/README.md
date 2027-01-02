@@ -35,7 +35,7 @@ faster_where_es: No se construyó nada, así que nada fue más rápido ni más l
 
 A fresh agent got copies of `SPEC.md` and the guide **without the sentences that say to name an element**, and 24 tasks where untrusted data in an array decides where to read or write next: linked lists, union-find, hash table, graph search, an interpreter, sparse product and so on. It never ran a compiler. All [24 first drafts](programs/) are accepted and print what they announce ([output](programs/result.txt), [script](try_all.py)).
 
-It wrote `let v = a[i];` before the test 21 times. It used `a[i]` directly in conditions 20 or so times, always where nothing had to be learned from it. The 24 programs of the [previous sample](../2027-01-01-facts-after-branches/README.md), written from a guide without the advice, show no case either. So 0 of 48.
+It gave an element a name (`let v = a[i];`) 21 times. It used `a[i]` directly in conditions 20 or so times, always where nothing had to be learned from it. The 24 programs of the [previous sample](../2027-01-01-facts-after-branches/README.md), written from a guide without the advice, show no case either. So 0 of 48.
 
 There was nothing to gain, so the change (about 300 lines in the trusted part of the compiler, estimated) was not written.
 
@@ -43,4 +43,4 @@ There was nothing to gain, so the change (about 300 lines in the trusted part of
 
 - One agent and one draft per task. The tasks were chosen by the author to provoke the problem, which makes a zero stronger, not weaker.
 - The copy of the specification still said that conditions are followed for "sums and products of integer variables and constants". That may have helped.
-- **What it did cost:** the agent reported that it tested the same data twice in tasks 5, 6 and 11 (graph search, counting sort, topological sort), because nothing lets a loop that validated an array say so to a later loop. The programs are right, but the second test is work that C would not do. What that costs in time was not measured. This is the question worth asking next on this subject.
+- **What it did cost:** the agent reported that in tasks 5, 6 and 11 (graph search, counting sort, topological sort) it tested again keys, targets or positions that cannot be wrong by then, because nothing lets a loop that validated an array say so to a later loop. The programs are right, but the second test is work that C would not do. What that costs in time was not measured. This is the question worth asking next on this subject.
