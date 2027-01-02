@@ -1,5 +1,5 @@
 //! Command line driver. Every command has a machine-readable form (`--json`).
-mod ast; mod carry; mod cases; mod chains; mod elf; mod flatten; mod handback; mod ir; mod kernel; mod opt; mod parse; mod prove; mod regcheck; mod sema; mod skip; mod vec; mod wasm; mod x64;
+mod ast; mod carry; mod cases; mod chains; mod elf; mod flatten; mod fuse; mod handback; mod ir; mod kernel; mod opt; mod parse; mod prove; mod regcheck; mod sema; mod show; mod skip; mod vec; mod wasm; mod x64;
 use ast::Diag;
 use std::process::exit;
 
@@ -11,8 +11,11 @@ const HELP: &str = "optimal: compiler for the Optimal language (stage 0)
   optimal run   FILE.opt                     compile and run (x86-64 only)
   optimal check FILE.opt [--json]            type-check and prove; report the pending checks
   optimal ir    FILE.opt                     print the optimised intermediate representation
+  optimal fuse  FILE.opt [--json]            print the program after joining loops over rows, as a program, with what was
+                                             joined, what was proved for it, and why the rest was not
 
   --no-vec   disable the loop vectoriser (for measurements and for finding compiler bugs)
+  --no-fuse  do not join loops over rows (the same)
   --stress-alloc=N   place values in registers and memory at random, from seed N (for finding compiler bugs)
   --all-branches     compute both sides of every `if` in a loop where that is safe, and jump over work that no element of a
                      vector needs, even if it is slower (for finding compiler bugs)
@@ -35,7 +38,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let json = args.iter().any(|a| a == "--json");
     let pos: Vec<&String> = { let mut v = vec![]; let mut i = 0; while i < args.len() { if args[i] == "-o" { i += 2; continue; } if !args[i].starts_with("--") { v.push(&args[i]); } i += 1; } v };
-    if pos.len() != 2 || !["build", "run", "check", "ir"].contains(&pos[0].as_str()) { eprint!("{HELP}"); exit(2); }
+    if pos.len() != 2 || !["build", "run", "check", "ir", "fuse"].contains(&pos[0].as_str()) { eprint!("{HELP}"); exit(2); }
     let (cmd, file) = (pos[0].as_str(), pos[1].as_str());
     let wasm = match args.iter().rev().find_map(|a| a.strip_prefix("--target=")) { None | Some("x86-64") => false, Some("wasm32") => true, Some(t) => { eprintln!("unknown target `{t}`: the targets are `x86-64` (the default) and `wasm32`"); exit(2) } };
     if wasm && cmd == "run" { eprintln!("`run` only runs x86-64 programs. Use `optimal build {file} --target=wasm32`, then `node web/run.mjs` with the module it writes"); exit(2) }
@@ -43,21 +46,37 @@ fn main() {
     let mut prog = ast::Program::default();
     if let Err(d) = parse::Parser::parse(STD, true, &mut prog) { fail("std/core.opt", &[d], json); }
     if let Err(d) = parse::Parser::parse(&src, false, &mut prog) { fail(file, &[d], json); }
+    if let Err(e) = sema::fold_consts(&mut prog) { fail(file, &e, json); }
     let mut m = sema::lower(&prog).unwrap_or_else(|e| fail(file, &e, json));
+    let first = std::mem::take(&mut m.report);
+    let has = |o: &str| args.iter().any(|a| a == o);
     let report = |sep: &str| {
         let mut out = vec![];
-        for r in m.report.iter().filter(|r| !r.std) {
+        for r in first.iter().filter(|r| !r.std) {
             if json { out.push(format!("{{\"name\":{},\"proved\":{},\"trivial\":{},\"pending\":[{}]}}", js(&r.name), r.proved, r.trivial, r.pending.iter().map(|(p, w)| format!("{{\"line\":{},\"col\":{},\"what\":{}}}", p.line, p.col, js(w))).collect::<Vec<_>>().join(","))); }
             else { out.push(format!("{:<20} {:>4} proved  {:>4} trivial  {:>4} checked at run time", r.name, r.proved, r.trivial, r.pending.len())); for (p, w) in &r.pending { out.push(format!("    {}:{}: {w}", p.line, p.col)); } }
         }
         out.join(sep)
     };
     if cmd == "check" { if json { println!("{{\"ok\":true,\"functions\":[{}]}}", report(",")); } else { println!("{}", report("\n")); } return; }
+    // The report is about the program as written; what is built is the one with its loops joined.
+    let (joined, notes) = if has("--no-fuse") { (prog.clone(), vec![]) } else { fuse::run(&prog, &first) };
+    if cmd == "fuse" {
+        if json {
+            let v: Vec<String> = notes.iter().map(|n| format!("{{\"function\":{},\"line\":{},\"col\":{},\"joined\":{},\"notes\":[{}]}}", js(&n.func), n.pos.line, n.pos.col, n.joined, n.lines.iter().map(|l| js(l)).collect::<Vec<_>>().join(","))).collect();
+            println!("{{\"ok\":true,\"loops\":[{}],\"program\":{}}}", v.join(","), js(&show::program(&joined)));
+        } else {
+            for n in &notes { println!("// {file}:{}:{}: in `{}`", n.pos.line, n.pos.col, n.func); for l in &n.lines { println!("//     {l}"); } }
+            if notes.is_empty() { println!("// {file}: no loops over rows follow each other and share an array"); }
+            print!("{}", show::program(&joined));
+        }
+        return;
+    }
+    if notes.iter().any(|n| n.joined) { if let Ok(j) = sema::lower(&joined) { m = j; } }
     let main = prog.fns.iter().position(|f| f.name == "main" && !f.std);
     let Some(main) = main else { fail(file, &[Diag { code: "E-MAIN", pos: ast::Pos { line: 1, col: 1 }, msg: "no `main` function".into(), notes: vec![] }], json) };
     let mf = &prog.fns[main];
     if !mf.params.is_empty() || !mf.requires.is_empty() || mf.ret.as_ref().is_none_or(|t| t.p != ast::P::I32) { fail(file, &[Diag { code: "E-MAIN", pos: mf.pos, msg: "`main` must be `fn main() -> i32` without `requires`".into(), notes: vec![] }], json); }
-    let has = |o: &str| args.iter().any(|a| a == o);
     for f in &mut m.fns { f.engine = wasm; }
     // With `--hand-back=N` every loop hands back at once, and one that goes over N turns is long.
     let pace = match args.iter().find_map(|a| a.strip_prefix("--hand-back=")) {

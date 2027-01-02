@@ -1,10 +1,12 @@
 ---
 author: agent:claude
 date: 2026-12-31
-status: decided, not implemented
+status: not built; fusion went another way (2027-01-02)
 ---
 
 # Do we need an IR level above SSA?
+
+> **Update, 2027-01-02.** Fusion was the main reason for this level. It now works on the syntax tree, where its result is checked like any program ([why](stage-fusion.md)). This level is not planned until interchange or layout needs it.
 
 **Decision: yes.** A level with structured loops, lowered to the present SSA graph before `x64.rs`.
 

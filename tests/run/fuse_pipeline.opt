@@ -1,0 +1,48 @@
+//! out: 5760 6072153110927512583
+//! fuse: joined into one loop: `grey` (11:5); `blur` (16:5); `blur` (17:5), 1 turn behind; `edges` (26:5), 2 turns behind
+// Three stages as people write them: one over all elements, one that copies and then writes the inside.
+const W: i64 = 64;
+const H: i64 = 30;
+const N: i64 = W * H;
+const LAST: i32 = -(7 - 2 * 3) % 5 + 256 / 1;
+
+fn fill(a: &mut [u8; 3 * N]) { for i in 0..3 * N { a[i] = u8((i * 7 + i / 64 * 13) % 256); } }
+fn grey(rgb: &[u8; 3 * N], dst: &mut [u8; N]) {
+    for i in 0..N { dst[i] = u8((77 * i32(rgb[3 * i]) + 150 * i32(rgb[3 * i + 1]) + 29 * i32(rgb[3 * i + 2])) >> 8); }
+}
+
+// The border is copied.
+fn blur(src: &[u8; N], dst: &mut [u8; N]) {
+    for i in 0..N { dst[i] = src[i]; }
+    for y in 1..H - 1 { for x in 1..W - 1 {
+        let p = y * W + x;
+        var sum: i32 = 0;
+        for dy in -1..2 { for dx in -1..2 { sum = sum +% i32(src[p + dy * W + dx]); } }
+        dst[p] = u8(min(max(sum / 9, 0), LAST));
+    } }
+}
+
+fn edges(src: &[u8; N], dst: &mut [u8; N]) {
+    for y in 1..H - 1 { for x in 1..W - 1 {
+        let p = y * W + x;
+        let d = i32(src[p + W]) - i32(src[p - W]);
+        let e = i32(src[p + 1]) - i32(src[p - 1]);
+        dst[p] = u8(min(max(d, -d) + max(e, -e), 255));
+    } }
+}
+
+fn work(out: &mut [u8; N]) effects alloc {
+    region {
+        let rgb = alloc [u8; 3 * N]; let g = alloc [u8; N]; let b = alloc [u8; N];
+        fill(&mut rgb);
+        grey(&rgb, &mut g); blur(&g, &mut b); edges(&b, &mut out);
+    }
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let out = alloc [u8; N]; work(&mut out);
+        var s: i64 = 0; for i in 0..N { s = s *% 31 +% i64(out[i]); }
+        print_i64(3 * N); print(_, " "); print_i64(s); newline();
+    }
+    return 0;
+}

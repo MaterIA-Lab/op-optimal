@@ -1,0 +1,47 @@
+//! out: 45 9 135 | 20 | 100 | 4 | 21
+//! fuse: one changes `total` and the other uses it
+// Loops that must not be joined, or not in every order.
+fn work(w: i64{8..100}, h: i64{8..100}, src: &[i32; h * w], out: &mut [i64; 8]) effects alloc {
+    region {
+        // The second uses what the first has added up over all rows.
+        let a = alloc [i32; h * w]; let b = alloc [i32; h * w];
+        var total: i32 = 0;
+        for y in 0..h { for x in 0..w { a[y * w + x] = src[y * w + x]; total = total +% 1; } }
+        for y in 0..h { for x in 0..w { b[y * w + x] = a[y * w + x] +% total; } }
+        out[0] = i64(b[0]); out[1] = i64(total / i32(h)); out[2] = i64(b[w]) +% i64(total);
+        // Rows in reverse: the last turn of the first is needed by the first of the second.
+        let c = alloc [i32; h * w];
+        for y in 0..h { for x in 0..w { c[(h - 1 - y) * w + x] = i32(y); } }
+        for y in 0..h { for x in 0..w { b[y * w + x] = c[y * w + x]; } }
+        out[3] = i64(b[0]) +% i64(b[1]) +% 2;
+        // In place: the first reads the next row before the second changes it.
+        let d = alloc [i32; h * w]; let e = alloc [i32; h * w];
+        for y in 0..h { for x in 0..w { d[y * w + x] = 100; } }
+        for y in 0..h - 1 { for x in 0..w { e[y * w + x] = d[(y + 1) * w + x]; } }
+        for y in 0..h { for x in 0..w { d[y * w + x] = e[y * w + x] -% 100; } }
+        out[4] = i64(e[0]);
+        // A store of the loop between them keeps the third behind it.
+        let f = alloc [i32; h * w]; let g = alloc [i32; h * w];
+        for y in 0..h { for x in 0..w { f[y * w + x] = 1; } }
+        for y in 0..w { for x in 0..h { g[x * w + y] = f[x * w + y] +% 2; } }
+        for y in 0..h { for x in 0..w { f[y * w + x] = f[y * w + x] +% g[y * w + x]; } }
+        out[5] = i64(f[3]);
+        // Left at the first row that says so.
+        let k = alloc [i32; h * w];
+        for y in 0..h { for x in 0..w { k[y * w + x] = 7; if y == 2 && x == 0 { break; } } }
+        var n: i64 = 0;
+        for y in 0..h { for x in 1..2 { n = n +% i64(k[y * w + x]); } }
+        out[6] = n -% 7 * (h - 4);
+    }
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let w: i64 = 9; let h: i64 = 10;
+        let src = alloc [i32; h * w]; let out = alloc [i64; 8];
+        for i in 0..h * w { src[i] = -45; }
+        work(w, h, &src, &mut out);
+        print_i64(out[0]); print(_, " "); print_i64(out[1]); print(_, " "); print_i64(out[2]); print(_, " | ");
+        print_i64(out[3]); print(_, " | "); print_i64(out[4]); print(_, " | "); print_i64(out[5]); print(_, " | "); print_i64(out[6]); newline();
+    }
+    return 0;
+}

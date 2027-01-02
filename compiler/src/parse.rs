@@ -75,6 +75,8 @@ pub struct Parser { t: Vec<(T, Pos)>, i: usize, std: bool, depth: u32 }
 const KEYWORDS: &[&str] = &["fn", "const", "let", "var", "if", "else", "while", "for", "in", "region", "alloc", "return", "break", "continue", "check", "prove",
     "effects", "requires", "ensures", "invariant", "true", "false", "mut", "result"];
 
+/// Reads back an expression that `show` has written.
+pub fn expression(s: &str) -> Expr { Parser { t: lex(s).unwrap(), i: 0, std: false, depth: 0 }.expr().unwrap() }
 impl Parser {
     pub fn parse(src: &str, std: bool, prog: &mut Program) -> Res<()> {
         let mut p = Parser { t: lex(src)?, i: 0, std, depth: 0 };

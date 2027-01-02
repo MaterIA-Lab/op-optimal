@@ -1,0 +1,57 @@
+// Sobel edge magnitude (|gx| + |gy|, saturated) after a 3x3 box blur.
+const W: i64 = 96;
+const H: i64 = 64;
+const N: i64 = W * H;
+
+fn fill(img: &mut [u8; N]) {
+    for y in 0..H {
+        for x in 0..W { img[y * W + x] = u8((x * 7 + y * 13 + x * y) % 256); }
+    }
+}
+
+// 3x3 box blur; the border is copied.
+fn blur(src: &[u8; N], dst: &mut [u8; N]) {
+    for i in 0..N { dst[i] = src[i]; }
+    for y in 1..H - 1 {
+        for x in 1..W - 1 {
+            let p = y * W + x;
+            let above = i32(src[p - W - 1]) + i32(src[p - W]) + i32(src[p - W + 1]);
+            let here = i32(src[p - 1]) + i32(src[p]) + i32(src[p + 1]);
+            let below = i32(src[p + W - 1]) + i32(src[p + W]) + i32(src[p + W + 1]);
+            dst[p] = u8((above + here + below) / 9);
+        }
+    }
+}
+
+fn sobel(src: &[u8; N], dst: &mut [u8; N]) {
+    for y in 1..H - 1 {
+        for x in 1..W - 1 {
+            let p = y * W + x;
+            let nw = i32(src[p - W - 1]); let n = i32(src[p - W]); let ne = i32(src[p - W + 1]);
+            let w = i32(src[p - 1]); let e = i32(src[p + 1]);
+            let sw = i32(src[p + W - 1]); let s = i32(src[p + W]); let se = i32(src[p + W + 1]);
+            let gx = (ne + 2 * e + se) - (nw + 2 * w + sw);
+            let gy = (sw + 2 * s + se) - (nw + 2 * n + ne);
+            dst[p] = u8(min(max(gx, -gx) + max(gy, -gy), 255));
+        }
+    }
+}
+
+fn checksum(n: i64, a: &[u8; n]) -> i64 {
+    var s: i64 = 17;
+    for i in 0..n { s = s *% 31 +% i64(a[i]); }
+    return s;
+}
+
+fn main() -> i32 effects io, alloc {
+    region {
+        let img = alloc [u8; N];
+        let smooth = alloc [u8; N];
+        let edges = alloc [u8; N];
+        fill(&mut img);
+        blur(&img, &mut smooth);
+        sobel(&smooth, &mut edges);
+        print_i64(checksum(_, &edges)); newline();
+    }
+    return 0;
+}

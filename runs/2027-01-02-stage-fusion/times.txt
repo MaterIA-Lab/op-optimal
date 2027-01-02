@@ -1,0 +1,92 @@
+pipeline 320x240         separate              0.026 ms  1.00x [1.00, 1.00]  456 KiB
+pipeline 320x240         joined                0.024 ms  1.09x [1.08, 1.09]  452 KiB
+pipeline 320x240         by hand               0.024 ms  1.08x [1.08, 1.08]  440 KiB
+wasm pipeline 320x240    separate              0.038 ms  1.00x [1.00, 1.00]  - KiB
+wasm pipeline 320x240    joined                0.035 ms  1.08x [1.08, 1.08]  - KiB
+pipeline 1920x1080       separate              0.896 ms  1.00x [1.00, 1.00]  8076 KiB
+pipeline 1920x1080       joined                0.633 ms  1.41x [1.37, 1.43]  4112 KiB
+pipeline 1920x1080       by hand               0.635 ms  1.41x [1.37, 1.42]  4100 KiB
+pipeline 1920x1080       gcc                   0.986 ms  0.89x [0.88, 0.91]  9860 KiB
+pipeline 1920x1080       gcc by hand           0.723 ms  1.23x [1.20, 1.27]  5720 KiB
+pipeline 1920x1080       clang                 0.987 ms  0.91x [0.89, 0.92]  9844 KiB
+pipeline 1920x1080       clang by hand         0.759 ms  1.18x [1.15, 1.19]  5728 KiB
+wasm pipeline 1920x1080  separate              1.193 ms  1.00x [1.00, 1.00]  - KiB
+wasm pipeline 1920x1080  joined                0.887 ms  1.33x [1.31, 1.35]  - KiB
+pipeline 6000x4000       separate             16.192 ms  1.00x [1.00, 1.00]  93716 KiB
+pipeline 6000x4000       joined                9.545 ms  1.66x [1.56, 1.72]  46868 KiB
+pipeline 6000x4000       by hand               9.479 ms  1.67x [1.59, 1.78]  46856 KiB
+wasm pipeline 6000x4000  separate             20.548 ms  1.00x [1.00, 1.00]  - KiB
+wasm pipeline 6000x4000  joined               12.802 ms  1.59x [1.57, 1.62]  - KiB
+01 320x240               separate              1.497 ms  1.00x [1.00, 1.00]  444 KiB
+01 320x240               joined                1.459 ms  1.04x [0.98, 1.05]  444 KiB
+02 320x240               separate              1.536 ms  1.00x [1.00, 1.00]  444 KiB
+02 320x240               joined                1.514 ms  1.01x [0.98, 1.04]  448 KiB
+03 320x240               separate              1.535 ms  1.00x [1.00, 1.00]  444 KiB
+03 320x240               joined                1.510 ms  1.02x [1.01, 1.05]  444 KiB
+04 320x240               separate              1.648 ms  1.00x [1.00, 1.00]  512 KiB
+04 320x240               joined                1.690 ms  0.99x [0.96, 1.01]  452 KiB
+05 320x240               separate              1.837 ms  1.00x [1.00, 1.00]  2960 KiB
+05 320x240               joined                1.465 ms  1.25x [1.23, 1.33]  456 KiB
+06 320x240               separate              1.937 ms  1.00x [1.00, 1.00]  444 KiB
+06 320x240               joined                1.866 ms  1.02x [1.01, 1.06]  452 KiB
+07 320x240               separate              1.365 ms  1.00x [1.00, 1.00]  444 KiB
+07 320x240               joined                1.315 ms  1.02x [0.97, 1.07]  456 KiB
+08 320x240               separate              2.416 ms  1.00x [1.00, 1.00]  1180 KiB
+08 320x240               joined                2.295 ms  1.05x [1.03, 1.09]  452 KiB
+09 320x240               separate              1.909 ms  1.00x [1.00, 1.00]  2444 KiB
+09 320x240               joined                1.617 ms  1.21x [1.13, 1.27]  648 KiB
+10 320x240               separate              1.556 ms  1.00x [1.00, 1.00]  444 KiB
+10 320x240               joined                1.555 ms  1.00x [0.95, 1.04]  440 KiB
+11 320x240               separate              1.772 ms  1.00x [1.00, 1.00]  448 KiB
+11 320x240               joined                1.785 ms  1.00x [0.97, 1.03]  452 KiB
+12 320x240               separate              2.656 ms  1.00x [1.00, 1.00]  440 KiB
+12 320x240               joined                2.673 ms  1.00x [0.98, 1.02]  440 KiB
+320x240: 12 programs, geometric mean 1.049x [1.032, 1.059], peak memory / 1.42
+01 1920x1080             separate             10.240 ms  1.00x [1.00, 1.00]  6028 KiB
+01 1920x1080             joined                9.113 ms  1.12x [1.11, 1.14]  2060 KiB
+02 1920x1080             separate             10.423 ms  1.00x [1.00, 1.00]  6028 KiB
+02 1920x1080             joined                9.572 ms  1.10x [1.08, 1.12]  2048 KiB
+03 1920x1080             separate             10.257 ms  1.00x [1.00, 1.00]  6024 KiB
+03 1920x1080             joined                9.597 ms  1.08x [1.06, 1.11]  2060 KiB
+04 1920x1080             separate             15.094 ms  1.00x [1.00, 1.00]  12172 KiB
+04 1920x1080             joined               15.139 ms  1.00x [0.99, 1.01]  12184 KiB
+05 1920x1080             separate             28.794 ms  1.00x [1.00, 1.00]  81044 KiB
+05 1920x1080             joined               11.703 ms  2.48x [2.36, 2.51]  8332 KiB
+06 1920x1080             separate             20.716 ms  1.00x [1.00, 1.00]  6016 KiB
+06 1920x1080             joined               20.086 ms  1.02x [1.00, 1.05]  2060 KiB
+07 1920x1080             separate              5.077 ms  1.00x [1.00, 1.00]  3072 KiB
+07 1920x1080             joined                5.036 ms  1.00x [0.99, 1.03]  3080 KiB
+08 1920x1080             separate             23.504 ms  1.00x [1.00, 1.00]  30348 KiB
+08 1920x1080             joined               19.259 ms  1.22x [1.20, 1.23]  10136 KiB
+09 1920x1080             separate             27.803 ms  1.00x [1.00, 1.00]  64780 KiB
+09 1920x1080             joined               15.777 ms  1.75x [1.66, 1.79]  16396 KiB
+10 1920x1080             separate             20.153 ms  1.00x [1.00, 1.00]  6280 KiB
+10 1920x1080             joined               20.298 ms  1.00x [0.99, 1.03]  6288 KiB
+11 1920x1080             separate             16.603 ms  1.00x [1.00, 1.00]  6028 KiB
+11 1920x1080             joined               16.216 ms  1.02x [1.01, 1.03]  4108 KiB
+12 1920x1080             separate             40.497 ms  1.00x [1.00, 1.00]  6028 KiB
+12 1920x1080             joined               40.506 ms  1.00x [0.99, 1.01]  4108 KiB
+1920x1080: 12 programs, geometric mean 1.180x [1.166, 1.199], peak memory / 2.26
+01 4000x3000             separate             54.839 ms  1.00x [1.00, 1.00]  35212 KiB
+01 4000x3000             joined               48.983 ms  1.11x [1.10, 1.13]  11788 KiB
+02 4000x3000             separate             56.291 ms  1.00x [1.00, 1.00]  35212 KiB
+02 4000x3000             joined               50.372 ms  1.12x [1.11, 1.12]  11788 KiB
+03 4000x3000             separate             58.010 ms  1.00x [1.00, 1.00]  35208 KiB
+03 4000x3000             joined               50.280 ms  1.15x [1.14, 1.16]  11784 KiB
+04 4000x3000             separate             87.528 ms  1.00x [1.00, 1.00]  70272 KiB
+04 4000x3000             joined               85.336 ms  1.02x [1.00, 1.04]  70296 KiB
+05 4000x3000             separate            167.033 ms  1.00x [1.00, 1.00]  468636 KiB
+05 4000x3000             joined               61.884 ms  2.71x [2.65, 2.76]  47256 KiB
+06 4000x3000             separate            113.218 ms  1.00x [1.00, 1.00]  35208 KiB
+06 4000x3000             joined              109.618 ms  1.03x [1.02, 1.06]  11788 KiB
+07 4000x3000             separate             26.274 ms  1.00x [1.00, 1.00]  17548 KiB
+07 4000x3000             joined               26.254 ms  1.00x [0.98, 1.01]  17548 KiB
+08 4000x3000             separate            124.357 ms  1.00x [1.00, 1.00]  175672 KiB
+08 4000x3000             joined               94.971 ms  1.31x [1.31, 1.33]  58640 KiB
+09 4000x3000             separate            187.875 ms  1.00x [1.00, 1.00]  375052 KiB
+09 4000x3000             joined               87.987 ms  2.15x [2.07, 2.24]  94120 KiB
+11 4000x3000             separate             92.044 ms  1.00x [1.00, 1.00]  35200 KiB
+11 4000x3000             joined               92.643 ms  1.00x [0.95, 1.01]  23432 KiB
+12 4000x3000             separate            230.652 ms  1.00x [1.00, 1.00]  35208 KiB
+12 4000x3000             joined              228.145 ms  1.02x [1.00, 1.06]  23436 KiB
+4000x3000: 11 programs, geometric mean 1.248x [1.221, 1.267], peak memory / 2.47

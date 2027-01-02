@@ -1,0 +1,66 @@
+// RGB to grey, 3x3 blur, threshold.
+const W: i64 = 96;
+const H: i64 = 64;
+const N: i64 = W * H;
+
+fn fill_rgb(rgb: &mut [u8; 3 * N]) {
+    for y in 0..H {
+        for x in 0..W {
+            let p = 3 * (y * W + x);
+            rgb[p] = u8((x * 5 + y * 3) % 256);
+            rgb[p + 1] = u8((x * y + 40) % 256);
+            rgb[p + 2] = u8((x * 2 + y * 11) % 256);
+        }
+    }
+}
+
+// The weights add up to 256.
+fn to_grey(rgb: &[u8; 3 * N], grey: &mut [u8; N]) {
+    for i in 0..N {
+        let r = i32(rgb[3 * i]);
+        let g = i32(rgb[3 * i + 1]);
+        let b = i32(rgb[3 * i + 2]);
+        grey[i] = u8((77 * r + 150 * g + 29 * b) >> 8);
+    }
+}
+
+// 3x3 box blur; the border is copied.
+fn blur(src: &[u8; N], dst: &mut [u8; N]) {
+    for i in 0..N { dst[i] = src[i]; }
+    for y in 1..H - 1 {
+        for x in 1..W - 1 {
+            let p = y * W + x;
+            let above = i32(src[p - W - 1]) + i32(src[p - W]) + i32(src[p - W + 1]);
+            let here = i32(src[p - 1]) + i32(src[p]) + i32(src[p + 1]);
+            let below = i32(src[p + W - 1]) + i32(src[p + W]) + i32(src[p + W + 1]);
+            dst[p] = u8((above + here + below) / 9);
+        }
+    }
+}
+
+fn threshold(src: &[u8; N], limit: u8, dst: &mut [u8; N]) {
+    for i in 0..N {
+        if src[i] > limit { dst[i] = 255; } else { dst[i] = 0; }
+    }
+}
+
+fn checksum(n: i64, a: &[u8; n]) -> i64 {
+    var s: i64 = 17;
+    for i in 0..n { s = s *% 31 +% i64(a[i]); }
+    return s;
+}
+
+fn main() -> i32 effects io, alloc {
+    region {
+        let rgb = alloc [u8; 3 * N];
+        let grey = alloc [u8; N];
+        let smooth = alloc [u8; N];
+        let mask = alloc [u8; N];
+        fill_rgb(&mut rgb);
+        to_grey(&rgb, &mut grey);
+        blur(&grey, &mut smooth);
+        threshold(&smooth, 120, &mut mask);
+        print_i64(checksum(_, &mask)); newline();
+    }
+    return 0;
+}

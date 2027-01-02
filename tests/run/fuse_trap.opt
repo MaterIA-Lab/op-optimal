@@ -1,0 +1,18 @@
+//! out: 5
+//! exit: 101
+//! err: trap: check failed
+//! fuse: joined into one loop: `make`
+// A check inside joined loops still stops the program, after the output that precedes them.
+fn make(w: i64{1..100}, h: i64{1..100}, a: &mut [i32; h * w]) { for y in 0..h { for x in 0..w { a[y * w + x] = i32(y); } } }
+fn use_it(w: i64{1..100}, h: i64{1..100}, a: &[i32; h * w], b: &mut [i32; h * w]) effects trap {
+    for y in 0..h { for x in 0..w { let v = a[y * w + x]; check v < 9; b[y * w + x] = v; } }
+}
+fn main() -> i32 effects io, alloc, trap {
+    region {
+        let w: i64 = 20; let h: i64 = 10; let a = alloc [i32; h * w]; let b = alloc [i32; h * w];
+        print_i64(5); newline();
+        make(w, h, &mut a); use_it(w, h, &a, &mut b);
+        print_i64(i64(b[0]));
+    }
+    return 0;
+}

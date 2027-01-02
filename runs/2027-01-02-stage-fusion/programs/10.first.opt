@@ -1,0 +1,41 @@
+// C = A * B, then D = C * E, with square matrices.
+const M: i64 = 64;
+
+fn fill(m: &mut [f64; M * M], p: i64{0..100}, q: i64{0..100}) {
+    for i in 0..M {
+        for j in 0..M { m[i * M + j] = f64((i * p + j * q + 1) % 17) * 0.5; }
+    }
+}
+
+fn multiply(a: &[f64; M * M], b: &[f64; M * M], c: &mut [f64; M * M]) {
+    for i in 0..M {
+        for j in 0..M { c[i * M + j] = 0.0; }
+        for k in 0..M {
+            let f = a[i * M + k];
+            for j in 0..M { c[i * M + j] = c[i * M + j] + f * b[k * M + j]; }
+        }
+    }
+}
+
+fn checksum(n: i64, a: &[f64; n]) -> i64 {
+    var s: i64 = 17;
+    for i in 0..n { s = s *% 31 +% i64%(bits(a[i])); }
+    return s;
+}
+
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [f64; M * M];
+        let b = alloc [f64; M * M];
+        let c = alloc [f64; M * M];
+        let d = alloc [f64; M * M];
+        let e = alloc [f64; M * M];
+        fill(&mut a, 3, 5);
+        fill(&mut b, 7, 2);
+        fill(&mut e, 4, 9);
+        multiply(&a, &b, &mut c);
+        multiply(&c, &e, &mut d);
+        print_i64(checksum(_, &d)); newline();
+    }
+    return 0;
+}

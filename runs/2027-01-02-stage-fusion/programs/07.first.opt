@@ -1,0 +1,54 @@
+// Halve an image in both directions, then blur the small image.
+const W: i64 = 128;
+const H: i64 = 96;
+const HW: i64 = W / 2;
+const HH: i64 = H / 2;
+
+fn fill(img: &mut [u8; W * H]) {
+    for y in 0..H {
+        for x in 0..W { img[y * W + x] = u8((x * 7 + y * 13 + x * y) % 256); }
+    }
+}
+
+fn halve(src: &[u8; W * H], dst: &mut [u8; HW * HH]) {
+    for y in 0..HH {
+        for x in 0..HW {
+            let p = 2 * y * W + 2 * x;
+            let sum = i32(src[p]) + i32(src[p + 1]) + i32(src[p + W]) + i32(src[p + W + 1]);
+            dst[y * HW + x] = u8((sum + 2) / 4);
+        }
+    }
+}
+
+// 3x3 box blur; the border is copied.
+fn blur(src: &[u8; HW * HH], dst: &mut [u8; HW * HH]) {
+    for i in 0..HW * HH { dst[i] = src[i]; }
+    for y in 1..HH - 1 {
+        for x in 1..HW - 1 {
+            let p = y * HW + x;
+            let above = i32(src[p - HW - 1]) + i32(src[p - HW]) + i32(src[p - HW + 1]);
+            let here = i32(src[p - 1]) + i32(src[p]) + i32(src[p + 1]);
+            let below = i32(src[p + HW - 1]) + i32(src[p + HW]) + i32(src[p + HW + 1]);
+            dst[p] = u8((above + here + below) / 9);
+        }
+    }
+}
+
+fn checksum(n: i64, a: &[u8; n]) -> i64 {
+    var s: i64 = 17;
+    for i in 0..n { s = s *% 31 +% i64(a[i]); }
+    return s;
+}
+
+fn main() -> i32 effects io, alloc {
+    region {
+        let img = alloc [u8; W * H];
+        let small = alloc [u8; HW * HH];
+        let out = alloc [u8; HW * HH];
+        fill(&mut img);
+        halve(&img, &mut small);
+        blur(&small, &mut out);
+        print_i64(checksum(_, &out)); newline();
+    }
+    return 0;
+}

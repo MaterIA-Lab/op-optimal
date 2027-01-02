@@ -1,0 +1,35 @@
+//! out: 1 0 | 3.000000000 0.000000000 | 7 7 0 0 | 12 0 5
+//! fuse: because it may be used where nothing has been written
+// What an array holds where nobody wrote must still be zero when it keeps only a few rows.
+fn work(w: i64{8..100}, h: i64{8..100}, src: &[i32; h * w], x: &mut [bool; h * w], y: &mut [f64; h * w], z: &mut [i32; h * w], u: &mut [i32; h * w]) effects alloc {
+    region {
+        // Rows h - 2 and h - 1 are not written, and are read.
+        let a = alloc [bool; h * w]; let b = alloc [f64; h * w];
+        for r in 0..h - 2 { for c in 0..w { a[r * w + c] = true; } }
+        for r in 0..h { for c in 0..w { x[r * w + c] = a[r * w + c]; } }
+        for r in 0..h - 2 { for c in 0..w { b[r * w + c] = 3.0; } }
+        for r in 0..h { for c in 0..w { y[r * w + c] = b[r * w + c]; } }
+        // Only some places of each row, and other ones in each.
+        let p = alloc [i32; h * w];
+        for r in 0..h { for c in 0..w { if src[r * w + c] % 3 == 0 { p[r * w + c] = 7; } } }
+        for r in 0..h { for c in 0..w { z[r * w + c] = p[r * w + c]; } }
+        // A second stage writes outside what the first one does.
+        let q = alloc [i32; h * w];
+        for r in 1..h - 1 { for c in 1..w - 1 { q[r * w + c] = 5; } }
+        for r in 0..h - 3 { for c in 0..1 { q[r * w + c] = 12; } }
+        for r in 0..h { for c in 0..w { u[r * w + c] = q[r * w + c]; } }
+    }
+}
+fn main() -> i32 effects io, alloc, trap {
+    region {
+        let w: i64 = 10; let h: i64 = 9;
+        let src = alloc [i32; h * w]; let x = alloc [bool; h * w]; let y = alloc [f64; h * w]; let z = alloc [i32; h * w]; let u = alloc [i32; h * w];
+        for i in 0..h * w { src[i] = i32(i); }
+        work(w, h, &src, &mut x, &mut y, &mut z, &mut u);
+        print_i64(select(x[60], 1, 0)); print(_, " "); print_i64(select(x[75] || x[85], 1, 0)); print(_, " | ");
+        print_f64(y[60]); print(_, " "); print_f64(y[75] + y[85]); print(_, " | ");
+        print_i64(i64(z[30])); print(_, " "); print_i64(i64(z[81])); print(_, " "); print_i64(i64(z[40])); print(_, " "); print_i64(i64(z[82])); print(_, " | ");
+        print_i64(i64(u[50])); print(_, " "); print_i64(i64(u[60]) + i64(u[70]) + i64(u[80])); print(_, " "); print_i64(i64(u[71])); newline();
+    }
+    return 0;
+}

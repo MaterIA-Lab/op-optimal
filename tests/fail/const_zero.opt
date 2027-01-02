@@ -1,0 +1,4 @@
+//! error: E-CONST
+//! says: it divides by zero
+const Z: i64 = 4 / (2 - 2);
+fn main() -> i32 { return 0; }

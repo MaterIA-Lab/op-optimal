@@ -1,0 +1,63 @@
+// Bilateral-like 3x3 filter, then a gamma lookup table.
+const W: i64 = 96;
+const H: i64 = 64;
+const N: i64 = W * H;
+
+fn fill(img: &mut [u8; N]) {
+    for y in 0..H {
+        for x in 0..W { img[y * W + x] = u8((x * 7 + y * 13 + x * y) % 256); }
+    }
+}
+
+// The weight of a neighbour falls with its difference in brightness: 1 / (1 + (d / 16)^2).
+fn bilateral(src: &[u8; N], dst: &mut [u8; N]) effects trap {
+    for i in 0..N { dst[i] = src[i]; }
+    for y in 1..H - 1 {
+        for x in 1..W - 1 {
+            let p = y * W + x;
+            let centre = f32(src[p]);
+            var sum: f32 = 0.0;
+            var weights: f32 = 0.0;
+            for dy in -1..2 {
+                for dx in -1..2 {
+                    let v = f32(src[p + dy * W + dx]);
+                    let d = (v - centre) / 16.0;
+                    let weight = 1.0 / (1.0 + d * d);
+                    sum = sum + weight * v;
+                    weights = weights + weight;
+                }
+            }
+            dst[p] = u8(min(max(i32(sum / weights + 0.5), 0), 255));
+        }
+    }
+}
+
+// Gamma 1/2: table[v] = 255 * sqrt(v / 255).
+fn gamma_table(table: &mut [u8; 256]) effects trap {
+    for v in 0..256 { table[v] = u8(sqrt(f32(v) / 255.0) * 255.0 + 0.5); }
+}
+
+fn apply_table(src: &[u8; N], table: &[u8; 256], dst: &mut [u8; N]) {
+    for i in 0..N { dst[i] = table[i64(src[i])]; }
+}
+
+fn checksum(n: i64, a: &[u8; n]) -> i64 {
+    var s: i64 = 17;
+    for i in 0..n { s = s *% 31 +% i64(a[i]); }
+    return s;
+}
+
+fn main() -> i32 effects io, alloc, trap {
+    region {
+        let img = alloc [u8; N];
+        let filtered = alloc [u8; N];
+        let table = alloc [u8; 256];
+        let out = alloc [u8; N];
+        fill(&mut img);
+        bilateral(&img, &mut filtered);
+        gamma_table(&mut table);
+        apply_table(&filtered, &table, &mut out);
+        print_i64(checksum(_, &out)); newline();
+    }
+    return 0;
+}

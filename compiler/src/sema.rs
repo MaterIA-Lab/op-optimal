@@ -65,18 +65,58 @@ pub fn lower(prog: &Program) -> Result<Module, Vec<Diag>> {
         if ids.insert(f.name.clone(), i).is_some() || BUILTINS.contains(&f.name.as_str()) { errs.push(Diag { code: "E-NAME", pos: f.pos, msg: format!("duplicate function `{}`", f.name), notes: vec![] }); }
     }
     let mut m = Module { fns: vec![], traps: vec![], strs: vec![], report: vec![] };
-    for d in &prog.fns {
-        let mut cx = Cx { prog, ids: &ids, consts: &consts, traps: &mut m.traps, strs: &mut m.strs, decl: d, f: Func::new(&d.name, d.ret.as_ref().map(|t| t.p)), cur: 0, dead: false, depth: 0,
-            env: vec![], facts: vec![], poly: vec![], itv: vec![], names: HashMap::new(), origin: HashMap::new(), outer: None, explain: None, loops: vec![], regions: vec![], stats: Stats::default(), pending: vec![], ghost: false, trust: false, mark: None };
-        match cx.func() {
-            Ok(()) => {
-                m.report.push(FnReport { name: d.name.clone(), std: d.std, proved: cx.stats.proved, trivial: cx.stats.trivial, pending: cx.pending });
-                m.fns.push(cx.f);
+    for d in &prog.fns { if let Err(e) = one(prog, d, &ids, &consts, &mut m) { errs.push(e); } }
+    if errs.is_empty() { Ok(m) } else { Err(errs) }
+}
+
+/// Replaces constants that are computed from numbers and earlier constants by their values.
+pub fn fold_consts(prog: &mut Program) -> Result<(), Vec<Diag>> {
+    fn value(e: &Expr, known: &HashMap<String, i128>) -> Result<i128, String> {
+        use BinOp::*;
+        let big = || "it is too large to compute".to_string();
+        Ok(match &e.k {
+            EK::Int(v) => *v,
+            EK::Var(n) => *known.get(n).ok_or(format!("`{n}` is not an integer constant defined before it"))?,
+            EK::Neg(a) => value(a, known)?.checked_neg().ok_or_else(big)?,
+            EK::Bin(o, a, b) => {
+                let (x, y) = (value(a, known)?, value(b, known)?);
+                match o {
+                    Add => x.checked_add(y), Sub => x.checked_sub(y), Mul => x.checked_mul(y),
+                    Div | Rem if y == 0 => return Err("it divides by zero".into()),
+                    Div => x.checked_div(y), Rem => x.checked_rem(y),
+                    _ => return Err("only `+`, `-`, `*`, `/` and `%` of integers are computed".into()),
+                }.ok_or_else(big)?
             }
-            Err(e) => errs.push(e),
+            _ => return Err("only numbers, earlier integer constants, `+`, `-`, `*`, `/` and `%` are allowed".into()),
+        })
+    }
+    let (mut known, mut errs) = (HashMap::new(), vec![]);
+    for (n, p, e) in &mut prog.consts {
+        if matches!(e.k, EK::Float(_) | EK::Bool(_)) { continue; }
+        match value(e, &known) {
+            Ok(v) if p.int() && (v < p.range().0 || v > p.range().1) => errs.push(Diag { code: "E-CONST", pos: e.pos, msg: format!("constant `{n}` is {v}, which does not fit {}", p.name()), notes: vec![] }),
+            Ok(v) => { if p.int() { known.insert(n.clone(), v); } e.k = EK::Int(v); }
+            Err(w) => errs.push(Diag { code: "E-CONST", pos: e.pos, msg: format!("constant `{n}` has no value: {w}"), notes: vec![] }),
         }
     }
-    if errs.is_empty() { Ok(m) } else { Err(errs) }
+    if errs.is_empty() { Ok(()) } else { Err(errs) }
+}
+/// Checks one function and adds it to the module.
+fn one(prog: &Program, d: &Fn, ids: &HashMap<String, usize>, consts: &HashMap<String, (P, EK)>, m: &mut Module) -> R<()> {
+    let mut cx = Cx { prog, ids, consts, traps: &mut m.traps, strs: &mut m.strs, decl: d, f: Func::new(&d.name, d.ret.as_ref().map(|t| t.p)), cur: 0, dead: false, depth: 0,
+        env: vec![], facts: vec![], poly: vec![], itv: vec![], names: HashMap::new(), origin: HashMap::new(), outer: None, explain: None, loops: vec![], regions: vec![], stats: Stats::default(), pending: vec![], ghost: false, trust: false, mark: None };
+    cx.func()?;
+    m.report.push(FnReport { name: d.name.clone(), std: d.std, proved: cx.stats.proved, trivial: cx.stats.trivial, pending: cx.pending });
+    m.fns.push(cx.f);
+    Ok(())
+}
+/// Checks another version of one function of an accepted program. Gives how many checks are left for the run.
+pub fn recheck(prog: &Program, d: &Fn) -> R<usize> {
+    let ids = prog.fns.iter().enumerate().map(|(i, f)| (f.name.clone(), i)).collect();
+    let consts = prog.consts.iter().map(|(n, p, e)| (n.clone(), (*p, e.k.clone()))).collect();
+    let mut m = Module { fns: vec![], traps: vec![], strs: vec![], report: vec![] };
+    one(prog, d, &ids, &consts, &mut m)?;
+    Ok(m.report[0].pending.len())
 }
 
 /// Most parameters a function may have. The code generator passes some of them in a fixed area.
