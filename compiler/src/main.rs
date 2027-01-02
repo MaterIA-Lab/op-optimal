@@ -1,5 +1,5 @@
 //! Command line driver. Every command has a machine-readable form (`--json`).
-mod ast; mod carry; mod cases; mod chains; mod elf; mod flatten; mod ir; mod kernel; mod opt; mod parse; mod prove; mod regcheck; mod sema; mod skip; mod vec; mod wasm; mod x64;
+mod ast; mod carry; mod cases; mod chains; mod elf; mod flatten; mod handback; mod ir; mod kernel; mod opt; mod parse; mod prove; mod regcheck; mod sema; mod skip; mod vec; mod wasm; mod x64;
 use ast::Diag;
 use std::process::exit;
 
@@ -16,6 +16,10 @@ const HELP: &str = "optimal: compiler for the Optimal language (stage 0)
   --stress-alloc=N   place values in registers and memory at random, from seed N (for finding compiler bugs)
   --all-branches     compute both sides of every `if` in a loop where that is safe, and jump over work that no element of a
                      vector needs, even if it is slower (for finding compiler bugs)
+  --hand-back=N      WebAssembly: loops of functions that run a few times hand back after 1, 2, 4, ... turns, and one that
+                     hands back after N or more counts as long (for finding compiler bugs). `A,B,C`: after A, 2A, 4A,
+                     ... turns, and long are B turns, or C of a loop with loops inside. `never`: they stay where they
+                     are (for measurements)
 ";
 fn js(s: &str) -> String { let mut o = String::from("\""); for c in s.chars() { match c { '"' => o += "\\\"", '\\' => o += "\\\\", '\n' => o += "\\n", c if (c as u32) < 32 => o += &format!("\\u{:04x}", c as u32), c => o.push(c) } } o + "\"" }
 
@@ -55,7 +59,17 @@ fn main() {
     if !mf.params.is_empty() || !mf.requires.is_empty() || mf.ret.as_ref().is_none_or(|t| t.p != ast::P::I32) { fail(file, &[Diag { code: "E-MAIN", pos: mf.pos, msg: "`main` must be `fn main() -> i32` without `requires`".into(), notes: vec![] }], json); }
     let has = |o: &str| args.iter().any(|a| a == o);
     for f in &mut m.fns { f.engine = wasm; }
-    opt::run(&mut m.fns, !has("--no-vec"), has("--all-branches"));
+    // With `--hand-back=N` every loop hands back at once, and one that goes over N turns is long.
+    let pace = match args.iter().find_map(|a| a.strip_prefix("--hand-back=")) {
+        None => Some(handback::PACE),
+        Some("never") => None,
+        Some(n) => match n.split(',').map(|x| x.parse().ok().filter(|x| *x > 0)).collect::<Option<Vec<i64>>>().as_deref() {
+            Some(&[n]) => Some(handback::Pace { start: 1, long: n, long_nest: n }),
+            Some(&[start, long, long_nest]) => Some(handback::Pace { start, long, long_nest }),
+            _ => { eprint!("{HELP}"); exit(2) }
+        },
+    };
+    opt::run(&mut m.fns, &mut m.strs, !has("--no-vec"), has("--all-branches"), pace.filter(|_| wasm));
     if cmd == "ir" { for f in &m.fns { if !matches!(f.blocks[0].term, ir::Term::Dead) { print!("{}", f.dump()); } } return; }
     let msgs: Vec<String> = m.traps.iter().map(|t| format!("trap: {} failed at {}:{}:{}\n", t.what, if t.std { "std/core.opt" } else { file }, t.pos.line, t.pos.col)).collect();
     let stress = args.iter().find_map(|a| a.strip_prefix("--stress-alloc=")).map_or(0, |n| n.parse().unwrap_or_else(|_| { eprint!("{HELP}"); exit(2) }));

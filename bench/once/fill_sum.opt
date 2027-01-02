@@ -1,0 +1,13 @@
+fn main() -> i32 effects io, alloc {
+    region {
+        let a = alloc [i32; 20000000];
+        for i in 0..20000000 { a[i] = i32%(i); }
+        let t = clock_ns();
+        var x: u32 = 1;
+        for i in 0..20000000 { x = x *% 1664525 +% 1013904223; a[i] = i32%(x >> 8); }
+        var s: i64 = 0;
+        for i in 0..20000000 { s = s +% i64(a[i]); }
+        print_i64(clock_ns() -% t); print(_, " "); print_i64(s); newline();
+    }
+    return 0;
+}

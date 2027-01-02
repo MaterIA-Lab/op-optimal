@@ -1,0 +1,10 @@
+fn main() -> i32 effects io, alloc {
+    region {
+        let n: i64 = 384; let a = alloc [f64; n * n]; let b = alloc [f64; n * n]; let c = alloc [f64; n * n];
+        for i in 0..n * n { a[i] = f64(i % 7) * 0.25; b[i] = f64(i % 11) - 3.0; c[i] = 0.0; }
+        let t = clock_ns();
+        for i in 0..n { for k in 0..n { let x = a[i * n + k]; for j in 0..n { c[i * n + j] = c[i * n + j] + x * b[k * n + j]; } } }
+        print_i64(clock_ns() -% t); print(_, " "); print_u64(bits(c[12345])); newline();
+    }
+    return 0;
+}

@@ -53,7 +53,7 @@ const module = await WebAssembly.compileStreaming(fetch("program.wasm"));
 const { code, output, error } = run(module, { input: bytes });   // code 101: a check failed, and `error` says which
 ```
 
-`run` returns when the program ends, so long work belongs in a Web Worker. Put hot loops in functions of their own, not directly in `main`: an engine first compiles each function quickly and badly, and cannot replace one that is running. This program reads bytes, changes them and writes them, in a browser as in Linux:
+`run` returns when the program ends, so long work belongs in a Web Worker. Loops can be anywhere, also directly in `main`: the compiler makes sure that the engine's better code reaches them while they run. This program reads bytes, changes them and writes them, in a browser as in Linux:
 
 ```opt
 //! out: ok

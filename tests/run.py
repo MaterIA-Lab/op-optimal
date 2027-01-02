@@ -7,8 +7,9 @@ from concurrent.futures import ThreadPoolExecutor
 D = os.path.dirname(os.path.abspath(__file__)); OPT = os.environ.get("OPTIMAL") or os.path.join(D, "../compiler/target/release/optimal")
 WASM = os.environ.get("WASM") != "0"
 def wasm(f, h, d):
-    """Builds `f` for WebAssembly, with and without every branch flattened, and runs it in our host and in Node's."""
-    for extra, host in ([], "../web/run.mjs"), (["--all-branches"], "../web/run.mjs"), ([], "wasi.mjs"):
+    """Builds `f` for WebAssembly, as usual, with every branch flattened and loops that hand back at once, and
+    with some of those loops counted as long. Runs it in our host and in Node's."""
+    for extra, host in ([], "../web/run.mjs"), (["--all-branches", "--hand-back=1"], "../web/run.mjs"), (["--hand-back=3"], "wasi.mjs"):
         how = " ".join(["wasm32", *extra, host])
         c = subprocess.run([OPT, "build", f, "-o", d + "/x.wasm", "--target=wasm32", *extra], capture_output=True, text=True, timeout=60)
         if c.returncode: return f"{how}: {c.stdout[:300]}{c.stderr[:300]}"
@@ -38,9 +39,9 @@ def one(f):
         if p.stdout.rstrip("\n") != h["out"]: return name, f"wanted {h['out']!r}, got {p.stdout!r}"
         if h.get("err", "") not in p.stderr: return name, f"stderr {p.stderr!r}"
         for n in range(1, int(h.get("stress", 0)) + 1):  # the same with values placed at random, and every branch flattened that can be
-            c = subprocess.run([OPT, "build", f, "-o", d + "/x", f"--stress-alloc={n}", *["--all-branches"] * (n % 2)], capture_output=True, text=True, timeout=60)
+            c = subprocess.run([OPT, "build", f, "-o", f"{d}/x{n}", f"--stress-alloc={n}", *["--all-branches"] * (n % 2)], capture_output=True, text=True, timeout=60)
             if c.returncode: return name, f"--stress-alloc={n}: {c.stderr[:300]}"
-            q = subprocess.run([d + "/x"], capture_output=True, text=True, input=h.get("in", ""), timeout=20)
+            q = subprocess.run([f"{d}/x{n}"], capture_output=True, text=True, input=h.get("in", ""), timeout=20)
             if (q.stdout, q.returncode) != (p.stdout, p.returncode): return name, f"--stress-alloc={n}: exit {q.returncode}, {q.stdout[:300]!r}"
     return name, None
 # A merge that was committed without being resolved.

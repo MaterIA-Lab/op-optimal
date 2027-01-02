@@ -1,0 +1,14 @@
+// A hash with much state: what suffers most in quick code.
+fn main() -> i32 effects io, alloc {
+    let t = clock_ns();
+    var a: u32 = 1; var b: u32 = 2; var c: u32 = 3; var d: u32 = 4; var e: u32 = 5; var f: u32 = 6; var g: u32 = 7; var h: u32 = 8;
+    for i in 0..3000000 {
+        let s1 = (e >> 6 | e << 26) ^ (e >> 11 | e << 21) ^ (e >> 25 | e << 7);
+        let t1 = h +% s1 +% ((e & f) ^ ((e ^ 4294967295) & g)) +% u32%(i);
+        let s0 = (a >> 2 | a << 30) ^ (a >> 13 | a << 19) ^ (a >> 22 | a << 10);
+        let t2 = s0 +% ((a & b) ^ (a & c) ^ (b & c));
+        h = g; g = f; f = e; e = d +% t1; d = c; c = b; b = a; a = t1 +% t2;
+    }
+    print_i64(clock_ns() -% t); print(_, " "); print_u64(u64(a ^ e)); newline();
+    return 0;
+}

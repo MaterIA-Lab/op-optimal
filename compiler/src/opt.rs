@@ -3,13 +3,14 @@
 use crate::ir::*;
 use std::collections::{HashMap, HashSet};
 
-/// `all`: turn every branch that can be into a selection, also where that is slower.
-pub fn run(fns: &mut Vec<Func>, vectorise: bool, all: bool) {
+/// `all`: turn every branch that can be into a selection, also where that is slower. `pace`: move loops of functions
+/// that run a few times to functions that hand back, for an engine; the state they need is added to `strs`.
+pub fn run(fns: &mut Vec<Func>, strs: &mut Vec<Vec<u8>>, vectorise: bool, all: bool, pace: Option<crate::handback::Pace>) {
     for f in fns.iter_mut() { clean(f); }
     inline(fns);
+    for f in fns.iter_mut() { tidy(f); }
+    if let Some(p) = pace { for i in crate::handback::run(fns, strs, p) { tidy(&mut fns[i]); } }
     for f in fns.iter_mut() {
-        for _ in 0..3 { clean(f); split_addr(f); gvn(f); licm(f); }
-        clean(f); gvn(f); clean(f);
         if vectorise || all { crate::flatten::run(f, all, |f| { clean(f); split_addr(f); gvn(f); licm(f); clean(f); gvn(f); clean(f); }); }
         crate::flatten::unmark(f);
         clean(f); gvn(f); clean(f);
@@ -19,6 +20,10 @@ pub fn run(fns: &mut Vec<Func>, vectorise: bool, all: bool) {
         crate::carry::run(f, &rest); clean(f);
         crate::chains::run(f); clean(f);
     }
+}
+fn tidy(f: &mut Func) {
+    for _ in 0..3 { clean(f); split_addr(f); gvn(f); licm(f); }
+    clean(f); gvn(f); clean(f);
 }
 
 /// Reverse post-order of reachable blocks.

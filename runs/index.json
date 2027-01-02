@@ -724,6 +724,39 @@
       "how_es": "Los programas para Linux y para el navegador comparten todos los pasos menos el último. Ese último paso tiene ahora una segunda versión que escribe WebAssembly, el formato que ejecutan los navegadores. Cada grupo de 32 bytes que el programa de Linux trata de una vez se convierte en dos de 16, el tamaño que ofrecen los navegadores, así que las dos versiones hacen el mismo trabajo en el mismo orden.",
       "compared_with_es": "Los mismos algoritmos en C, traducidos a WebAssembly por clang con toda la optimización y ejecutados en el mismo programa (Node 22, que usa el motor de Chrome). C se compiló con posiciones de 32 y de 64 bits y cuenta la versión más rápida. Rust no se pudo instalar para WebAssembly en esta máquina.",
       "faster_where_es": "4,9× en el desenfoque de imagen, 1,37× en el producto de matrices, 1,15× en SHA-256 y 1,05× en la criba de primos; 0,99× al seguir punteros y 0,96× en el producto disperso, donde es algo más lento. Todo en una sola máquina compartida. Frente a nuestros propios programas de Linux tarda entre 1,04 y 1,72 veces más. Los bucles escritos directamente en la función principal no se han medido y siguen siendo lentos."
+    },
+    {
+      "id": "2027-01-02-hand-back",
+      "path": "runs/2027-01-02-hand-back/",
+      "title": "Loops that run once, at full speed in the browser",
+      "date": "2027-01-02 08:50",
+      "verdict": "promising",
+      "milestone": 2,
+      "summary": "A browser first translates each function quickly and badly, and can only change to its good translation when the function is called again, so a long loop that runs once stayed slow to its end. The compiler now makes such loops pause after 1, 2, 4, 8 and so on turns, and the browser changes over in a pause. 16 programs written in the most direct way run 2.0 times as fast as before on average, and take 1.07 times as long as if the good translation had been there from the start.",
+      "model": "claude-opus-5-6 (configured id; the serving model may differ)",
+      "agent": "claude",
+      "host": "cloud-xeon-2.3-2c",
+      "result": "16 programs that do their work once run 2.02× [1.99, 2.04] as fast as before, 1.19× to 4.01× each; before, they took 2.16 times as long as with the engine's good code alone, now 1.07 times, 1.14 at worst; the six kernels keep their speed; modules are 1.4 to 1.8 times as large",
+      "baseline": "the same compiler with loops left where they are, in the same Node 22",
+      "closes": [
+        "loops written directly in main stay in the slow code of an engine"
+      ],
+      "opens": [
+        "the first call of a function that a page calls itself"
+      ],
+      "cost": "not captured",
+      "speedup": [
+        2.02,
+        2.02
+      ],
+      "how": "A loop that runs once becomes a function that does a limited number of turns, notes down where it was and returns. The program calls it again with twice as many turns, until the loop is done. Each return gives the browser the chance to put its good translation in place. Because the number doubles, a loop of a million turns needs about ten pauses, and they cost almost nothing.",
+      "compared_with": "The same programs built without the change, and the same programs run with only the good translation from the start, which a web page cannot ask for. Six of them also in C, translated by clang with full optimisation. All in Node 22, which uses the engine of Chrome.",
+      "faster_where": "Faster in all 16 programs, from 1.19× on a heat simulation to 4.0× on a hash calculation; 1.97× on average in the Chromium browser too, with 1.09× at worst. Against clang's C written the same way, 1.06× to 4.1× on six programs, because clang leaves the problem to the programmer. With the good translation from the start, clang is ahead in four of the six. Functions that are called many times do not change. We wrote the 16 programs ourselves, and all was measured on one shared machine.",
+      "title_es": "Bucles que se ejecutan una sola vez, a toda velocidad en el navegador",
+      "result_es": "16 programas que hacen su trabajo de una sola vez van de media 2,0 veces más rápido que antes en el motor de Chrome, en una máquina compartida.",
+      "how_es": "El navegador traduce primero cada función deprisa y mal, y solo puede pasar a su traducción buena cuando la función se llama otra vez. Un bucle que se ejecuta una vez se convierte ahora en una función que da un número limitado de vueltas, apunta por dónde iba y vuelve. El programa la llama de nuevo con el doble de vueltas, hasta terminar. En cada vuelta a casa el navegador puede colocar su traducción buena. Como el número se duplica, un bucle de un millón de vueltas necesita unas diez pausas, que no cuestan casi nada.",
+      "compared_with_es": "Los mismos programas sin el cambio, y los mismos programas ejecutados solo con la traducción buena desde el principio, algo que una página web no puede pedir. Seis de ellos también en C, traducidos por clang con toda la optimización. Todo en Node 22, que usa el motor de Chrome.",
+      "faster_where_es": "Más rápido en los 16 programas, desde 1,19× en una simulación de calor hasta 4,0× en un cálculo de tipo hash; en el navegador Chromium, 1,97× de media y 1,09× en el peor caso. Frente al C de clang escrito de la misma forma, entre 1,06× y 4,1× en seis programas, porque clang deja el problema en manos del programador. Con la traducción buena desde el principio, clang va por delante en cuatro de los seis. Las funciones que se llaman muchas veces no cambian. Los 16 programas los escribimos nosotros, y todo se midió en una sola máquina compartida."
     }
   ]
 }
