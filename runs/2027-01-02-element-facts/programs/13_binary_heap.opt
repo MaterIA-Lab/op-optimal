@@ -1,0 +1,56 @@
+//! out: 1 2 5 8
+// A min-heap in heap[0..size]. Adds `v` and returns the new size; a full heap is left alone.
+fn push(cap: i64{1..1000000}, heap: &mut [i32; cap], size: i64, v: i32) -> i64
+    requires 0 <= size, size <= cap
+    ensures 0 <= result, result <= cap
+{
+    if size == cap { return size; }
+    var at: i64 = size;
+    while at > 0 invariant 0 <= at && at < cap {
+        let up = (at - 1) / 2;
+        if heap[up] <= v { break; }
+        heap[at] = heap[up];
+        at = up;
+    }
+    heap[at] = v;
+    return size + 1;
+}
+// Moves the smallest element to heap[size - 1] and returns size - 1; an empty heap stays empty.
+fn pop(cap: i64{1..1000000}, heap: &mut [i32; cap], size: i64) -> i64
+    requires 0 <= size, size <= cap
+    ensures 0 <= result, result < cap
+{
+    if size == 0 { return 0; }
+    let m = size - 1;
+    let last = heap[m];
+    heap[m] = heap[0];
+    var at: i64 = 0;
+    var child: i64 = 1;
+    while child < m invariant 0 <= at && at < cap && 1 <= child {
+        if child + 1 < m && heap[child + 1] < heap[child] { child = child + 1; }
+        if heap[child] >= last { break; }
+        heap[at] = heap[child];
+        at = child;
+        child = 2 * at + 1;
+    }
+    if m > 0 { heap[at] = last; }
+    return m;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let heap = alloc [i32; 4];
+        var size: i64 = 0;
+        size = push(_, &mut heap, size, 5);
+        size = push(_, &mut heap, size, 2);
+        size = push(_, &mut heap, size, 8);
+        size = push(_, &mut heap, size, 1);
+        size = pop(_, &mut heap, size);
+        print_i64(i64(heap[size]));
+        while size > 0 invariant 0 <= size && size <= 4 {
+            size = pop(_, &mut heap, size);
+            print(_, " "); print_i64(i64(heap[size]));
+        }
+        newline();
+    }
+    return 0;
+}

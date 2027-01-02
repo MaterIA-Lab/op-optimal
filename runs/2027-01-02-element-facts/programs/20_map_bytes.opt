@@ -1,0 +1,20 @@
+//! out: 65 66 200
+// Replaces every byte below 128 by its entry in the table.
+fn map_bytes(n: i64, text: &mut [u8; n], table: &[u8; 128]) {
+    for i in 0..n {
+        let c = text[i];
+        if c < 128 { text[i] = table[c]; }
+    }
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let table = alloc [u8; 128];
+        let text = alloc [u8; 3];
+        for i in 0..128 { table[i] = u8(i); }
+        for i in 97..123 { table[i] = u8(i - 32); }
+        text[0] = 97; text[1] = 98; text[2] = 200;
+        map_bytes(_, &mut text, &table);
+        print_i64(i64(text[0])); print(_, " "); print_i64(i64(text[1])); print(_, " "); print_i64(i64(text[2])); newline();
+    }
+    return 0;
+}

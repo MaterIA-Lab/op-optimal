@@ -1,0 +1,70 @@
+//! out: 128 -1
+const HALT: i32 = 0;
+const PUSH: i32 = 1;
+const ADD: i32 = 2;
+const SUB: i32 = 3;
+const MUL: i32 = 4;
+const DUP: i32 = 5;
+const JNEG: i32 = 6;
+// Runs at most `fuel` instructions. HALT returns the top of the stack.
+// Any invalid instruction, jump or stack use returns -1.
+fn execute(n: i64, code: &[i32; n], cap: i64, stack: &mut [i64; cap], fuel: i64) -> i64 {
+    var pc: i64 = 0;
+    var sp: i64 = 0;
+    for step in 0..fuel invariant 0 <= sp && sp <= cap {
+        if pc < 0 || pc >= n { return -1; }
+        let op = code[pc];
+        pc = pc + 1;
+        if op == HALT {
+            if sp < 1 { return -1; }
+            return stack[sp - 1];
+        } else if op == PUSH {
+            if pc >= n || sp >= cap { return -1; }
+            stack[sp] = i64(code[pc]);
+            sp = sp + 1;
+            pc = pc + 1;
+        } else if op == ADD || op == SUB || op == MUL {
+            if sp < 2 { return -1; }
+            let x = stack[sp - 2];
+            let y = stack[sp - 1];
+            sp = sp - 1;
+            if op == ADD {
+                stack[sp - 1] = x +% y;
+            } else if op == SUB {
+                stack[sp - 1] = x -% y;
+            } else {
+                stack[sp - 1] = x *% y;
+            }
+        } else if op == DUP {
+            if sp < 1 || sp >= cap { return -1; }
+            stack[sp] = stack[sp - 1];
+            sp = sp + 1;
+        } else if op == JNEG {
+            if pc >= n || sp < 1 { return -1; }
+            sp = sp - 1;
+            if stack[sp] < 0 { pc = i64(code[pc]); } else { pc = pc + 1; }
+        } else {
+            return -1;
+        }
+    }
+    return -1;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        // Doubles 1 until it is at least 100.
+        let code = alloc [i32; 11];
+        let stack = alloc [i64; 8];
+        code[0] = PUSH; code[1] = 1;
+        code[2] = DUP;
+        code[3] = ADD;
+        code[4] = DUP;
+        code[5] = PUSH; code[6] = 100;
+        code[7] = SUB;
+        code[8] = JNEG; code[9] = 2;
+        code[10] = HALT;
+        print_i64(execute(_, &code, _, &mut stack, 1000)); print(_, " ");
+        code[9] = 50;
+        print_i64(execute(_, &code, _, &mut stack, 1000)); newline();
+    }
+    return 0;
+}

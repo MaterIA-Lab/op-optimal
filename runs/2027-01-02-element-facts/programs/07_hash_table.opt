@@ -1,0 +1,48 @@
+//! out: 55 210 -1
+// Open addressing with linear probing. Keys are not negative; -1 marks an empty slot.
+fn slot_of(cap: i64{1..1000000}, key: i64) -> i64 ensures 0 <= result, result < cap {
+    let h = (u64%(key) *% 2654435761) >> 16;
+    return i64(h % u64(cap));
+}
+// Returns false if the key is negative or the table is full.
+fn insert(cap: i64{1..1000000}, keys: &mut [i64; cap], values: &mut [i64; cap], key: i64, value: i64) -> bool {
+    if key < 0 { return false; }
+    var at: i64 = slot_of(cap, key);
+    for step in 0..cap invariant 0 <= at && at < cap {
+        if keys[at] == -1 || keys[at] == key {
+            keys[at] = key;
+            values[at] = value;
+            return true;
+        }
+        at = at + 1;
+        if at == cap { at = 0; }
+    }
+    return false;
+}
+// The value of `key`, or `missing`.
+fn lookup(cap: i64{1..1000000}, keys: &[i64; cap], values: &[i64; cap], key: i64, missing: i64) -> i64 {
+    if key < 0 { return missing; }
+    var at: i64 = slot_of(cap, key);
+    for step in 0..cap invariant 0 <= at && at < cap {
+        if keys[at] == key { return values[at]; }
+        if keys[at] == -1 { return missing; }
+        at = at + 1;
+        if at == cap { at = 0; }
+    }
+    return missing;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let keys = alloc [i64; 8];
+        let values = alloc [i64; 8];
+        for i in 0..8 { keys[i] = -1; }
+        let r1 = insert(_, &mut keys, &mut values, 5, 50);
+        let r2 = insert(_, &mut keys, &mut values, 13, 130);
+        let r3 = insert(_, &mut keys, &mut values, 21, 210);
+        let r4 = insert(_, &mut keys, &mut values, 5, 55);
+        print_i64(lookup(_, &keys, &values, 5, -1)); print(_, " ");
+        print_i64(lookup(_, &keys, &values, 21, -1)); print(_, " ");
+        print_i64(lookup(_, &keys, &values, 7, -1)); newline();
+    }
+    return 0;
+}

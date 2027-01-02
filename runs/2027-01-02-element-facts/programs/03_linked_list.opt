@@ -1,0 +1,22 @@
+//! out: 3 -1
+// Length of the list that starts at `head`; -1 for an invalid link or a cycle.
+fn list_length(n: i64, next: &[i32; n], head: i64) -> i64 {
+    var at: i64 = head;
+    var steps: i64 = 0;
+    while at != -1 {
+        if at < 0 || at >= n { return -1; }
+        if steps >= n { return -1; }
+        at = i64(next[at]);
+        steps = steps + 1;
+    }
+    return steps;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let next = alloc [i32; 4];
+        next[0] = 2; next[2] = 1; next[1] = -1; next[3] = 7;
+        print_i64(list_length(_, &next, 0)); print(_, " ");
+        print_i64(list_length(_, &next, 3)); newline();
+    }
+    return 0;
+}

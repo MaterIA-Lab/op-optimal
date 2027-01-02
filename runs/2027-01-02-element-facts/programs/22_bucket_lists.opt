@@ -1,0 +1,38 @@
+//! out: 4 1 0
+// Each bucket is a list: head[b] is its first item and next[item] the following one; -1 ends it.
+// Returns false if the item or the key is invalid.
+fn insert(buckets: i64{1..}, head: &mut [i64; buckets], n: i64, next: &mut [i64; n], item: i64, key: i64) -> bool {
+    if item < 0 || item >= n || key < 0 { return false; }
+    let b = key % buckets;
+    next[item] = head[b];
+    head[b] = item;
+    return true;
+}
+// Number of items in the bucket of `key`; -1 if a link is invalid or the list has a cycle.
+fn count_bucket(buckets: i64{1..}, head: &[i64; buckets], n: i64, next: &[i64; n], key: i64) -> i64 {
+    if key < 0 { return -1; }
+    var at: i64 = head[key % buckets];
+    var count: i64 = 0;
+    while at != -1 {
+        if at < 0 || at >= n || count >= n { return -1; }
+        count = count + 1;
+        at = next[at];
+    }
+    return count;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let head = alloc [i64; 4];
+        let next = alloc [i64; 5];
+        let keys = alloc [i64; 5];
+        for b in 0..4 { head[b] = -1; }
+        keys[0] = 1; keys[1] = 5; keys[2] = 2; keys[3] = 9; keys[4] = 1;
+        for i in 0..5 {
+            let ok = insert(_, &mut head, _, &mut next, i, keys[i]);
+        }
+        print_i64(count_bucket(_, &head, _, &next, 1)); print(_, " ");
+        print_i64(count_bucket(_, &head, _, &next, 2)); print(_, " ");
+        print_i64(count_bucket(_, &head, _, &next, 0)); newline();
+    }
+    return 0;
+}

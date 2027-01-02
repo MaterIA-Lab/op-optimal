@@ -1,0 +1,35 @@
+//! out: 3 1 6 8 12 15 18
+// Merges overlapping intervals, sorted by start, in place. Returns how many remain.
+fn merge_intervals(n: i64, starts: &mut [i32; n], ends: &mut [i32; n]) -> i64 ensures 0 <= result, result <= n {
+    if n == 0 { return 0; }
+    var last: i64 = 0;
+    for i in 1..n invariant 0 <= last && last < i {
+        if starts[i] <= ends[last] {
+            ends[last] = max(ends[last], ends[i]);
+        } else {
+            last = last + 1;
+            starts[last] = starts[i];
+            ends[last] = ends[i];
+        }
+    }
+    return last + 1;
+}
+fn main() -> i32 effects io, alloc {
+    region {
+        let starts = alloc [i32; 5];
+        let ends = alloc [i32; 5];
+        starts[0] = 1; ends[0] = 3;
+        starts[1] = 2; ends[1] = 6;
+        starts[2] = 8; ends[2] = 10;
+        starts[3] = 9; ends[3] = 12;
+        starts[4] = 15; ends[4] = 18;
+        let count = merge_intervals(_, &mut starts, &mut ends);
+        print_i64(count);
+        for i in 0..count {
+            print(_, " "); print_i64(i64(starts[i]));
+            print(_, " "); print_i64(i64(ends[i]));
+        }
+        newline();
+    }
+    return 0;
+}

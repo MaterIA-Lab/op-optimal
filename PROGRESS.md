@@ -2,7 +2,7 @@
 
 A living summary of what has been tried and what was learned, written for people. The detailed, agent-oriented state is in [notes/agent-brief.md](notes/agent-brief.md). The final summary will go in [SUMMARY.md](SUMMARY.md) when the project closes.
 
-_Last updated: 2027-01-01._
+_Last updated: 2027-01-02._
 
 ## Where we are
 
@@ -31,6 +31,7 @@ There is a working compiler. It turns Optimal programs into small Linux programs
 
 ## What does not work
 
+- **A change nobody needed.** We were going to teach the compiler more about conditions on array elements. First we asked an AI that had only read our guide for 24 programs that should trip over it: all 24 worked at the first try, so we did not build it ([details](runs/2027-01-02-element-facts/)).
 - **The prime sieve and the sparse product (both 0.96×)** are a little behind the best reference on the two latest machines. On another one the matrix product was, in an earlier version.
 - **Removing copies from SHA-256.** Four rounds per turn make it unnecessary to move its numbers around, but the program got 4.5% slower: this processor makes those moves for free. Dropped ([measurements](runs/2026-12-31-unrolling/)).
 - **Three ideas for instructions that gave nothing** were removed: one jump per loop turn instead of two, delaying a different copy, and moving each value next to its use ([measurements](runs/2026-12-31-scalar-selection/)).
